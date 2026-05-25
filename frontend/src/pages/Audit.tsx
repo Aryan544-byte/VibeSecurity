@@ -24,7 +24,7 @@ import { FindingCard } from "@/components/FindingCard";
 import { ScanProgress, type ScanStep } from "@/components/ScanProgress";
 import { SeverityBadge } from "@/components/SeverityBadge";
 import { ProLockOverlay } from "@/components/ProLockOverlay";
-import { scanCode, scanUrl } from "@/lib/api";
+import { scanCode, scanUrl, API_BASE } from "@/lib/api";
 import { EXAMPLE_REPORT } from "@/lib/exampleReport";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -173,7 +173,7 @@ const Audit = () => {
     } catch (e) {
       stopProgressSimulation(false);
       const msg = e instanceof Error ? e.message : "Scan failed";
-      setError(`${msg}. Make sure the VibeSecurity API is running at http://localhost:8000.`);
+      setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
       setScanState("error");
     }
   };
@@ -203,7 +203,7 @@ const Audit = () => {
     } catch (e) {
       stopProgressSimulation(false);
       const msg = e instanceof Error ? e.message : "Scan failed";
-      setError(`${msg}. Make sure the VibeSecurity API is running at http://localhost:8000.`);
+      setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
       setScanState("error");
     }
   };
@@ -524,7 +524,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro }: ResultsViewP
         </div>
         {isPro && (
           <button
-            onClick={() => window.open(`http://localhost:8000/api/v1/reports/${result.scan_id}`, "_blank")}
+            onClick={() => window.open(`${API_BASE}/api/v1/reports/${result.scan_id}`, "_blank")}
             className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary-glow transition-all hover:bg-primary/20"
           >
             Download PDF Report

@@ -12,6 +12,8 @@ import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
+import { API_BASE } from "@/lib/api";
+
 const PLANS = {
   pro: {
     name: "Pro",
@@ -70,7 +72,7 @@ export default function Checkout() {
   const handleCheckout = async () => {
     setStripeLoading(true);
     try {
-      const res = await fetch("http://localhost:8000/api/v1/payments/checkout", {
+      const res = await fetch(`${API_BASE}/api/v1/payments/checkout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
