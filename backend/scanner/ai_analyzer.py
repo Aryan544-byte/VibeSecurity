@@ -1,12 +1,15 @@
 import httpx
 import json
+import os
 from typing import Dict, Any, Optional
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-OLLAMA_URL = "http://127.0.0.1:11434"
-MODEL = "qwen2.5-coder:3b"
+# Use Groq API instead of local Ollama
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+# Llama 3 8B is blazing fast and completely free on Groq
+MODEL = "llama3-8b-8192"
 
 SYSTEM_PROMPT = """You are a senior application security engineer specializing in web app vulnerabilities.
 You analyze code and security findings for vibe-coded apps built with Next.js, Supabase, and Firebase.
@@ -35,15 +38,19 @@ async def analyze_finding_with_ai(
     code_context: Optional[str] = None
 ) -> Dict[str, Any]:
     """
-    Send a finding to Qwen for deeper analysis.
+    Send a finding to Groq for deeper analysis.
     Returns enhanced finding with AI-generated fix and reasoning.
     """
+    if not os.getenv("GROQ_API_KEY"):
+        logger.warning("GROQ_API_KEY not found. Skipping AI enhancement.")
+        return finding
+
     try:
         # Build prompt
         prompt = _build_prompt(finding, code_context)
 
-        # Call Ollama
-        response = await _call_ollama(prompt)
+        # Call Groq
+        response = await _call_groq(prompt)
 
         if not response:
             logger.warning(f"No AI response for finding {finding.get('id')}")
@@ -91,6 +98,9 @@ async def analyze_code_freeform(
     Send raw code to AI for freeform security analysis.
     Used when no specific finding exists yet.
     """
+    if not os.getenv("GROQ_API_KEY"):
+        return "AI analysis unavailable (GROQ_API_KEY missing)"
+
     prompt = f"""Analyze this {context} code for security vulnerabilities.
 Focus on: authentication issues, data exposure, injection risks, and insecure patterns.
 
@@ -99,45 +109,51 @@ Code:
 
 List only real vulnerabilities found. Be specific and concise."""
 
-    response = await _call_ollama(prompt)
+    response = await _call_groq(prompt)
     return response or "AI analysis unavailable"
 
 
-async def _call_ollama(prompt: str) -> Optional[str]:
-    """Make HTTP call to local Ollama API."""
+async def _call_groq(prompt: str) -> Optional[str]:
+    """Make HTTP call to Groq API."""
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        return None
+
     try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
-                f"{OLLAMA_URL}/api/generate",
+                GROQ_API_URL,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json"
+                },
                 json={
                     "model": MODEL,
-                    "prompt": prompt,
-                    "system": SYSTEM_PROMPT,
-                    "stream": False,
-                    "format": "json",
-                    "options": {
-                        "temperature": 0.1,  # Low temp = consistent outputs
-                        "top_p": 0.9,
-                        "num_predict": 2000,  # Increased to prevent JSON truncation
-                    }
+                    "messages": [
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt}
+                    ],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.1,
+                    "max_tokens": 2000,
                 }
             )
 
             if response.status_code == 200:
                 data = response.json()
-                return data.get("response", "")
+                return data["choices"][0]["message"]["content"]
             else:
-                logger.error(f"Ollama returned {response.status_code}")
+                logger.error(f"Groq returned {response.status_code}: {response.text}")
                 return None
 
     except httpx.ConnectError:
-        logger.error("Cannot connect to Ollama — is it running?")
+        logger.error("Cannot connect to Groq API")
         return None
     except httpx.TimeoutException:
-        logger.error("Ollama request timed out")
+        logger.error("Groq request timed out")
         return None
     except Exception as e:
-        logger.error(f"Ollama call failed: {e}")
+        logger.error(f"Groq call failed: {e}")
         return None
 
 
@@ -162,7 +178,8 @@ def _build_prompt(
 
     prompt_parts.append(
         "\nAnalyze this finding and provide: confirmation, severity, "
-        "reasoning, business risk, a specific fix code snippet, and fix_steps."
+        "reasoning, business risk, a specific fix code snippet, and fix_steps. "
+        "Your response MUST be valid JSON matching the exact schema."
     )
 
     return "\n".join(prompt_parts)
@@ -190,21 +207,5 @@ def _parse_response(response: str) -> Optional[Dict[str, Any]]:
 
 
 async def check_ollama_available() -> bool:
-    """Check if Ollama is running and model is available."""
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(f"{OLLAMA_URL}/api/tags")
-            if response.status_code == 200:
-                models = response.json().get("models", [])
-                available = any(
-                    MODEL in m.get("name", "")
-                    for m in models
-                )
-                if available:
-                    logger.info(f"Ollama ready with {MODEL}")
-                else:
-                    logger.warning(f"{MODEL} not found in Ollama")
-                return available
-    except Exception:
-        logger.error("Ollama not reachable at localhost:11434")
-        return False
+    """Check if AI is configured and ready."""
+    return bool(os.getenv("GROQ_API_KEY"))
