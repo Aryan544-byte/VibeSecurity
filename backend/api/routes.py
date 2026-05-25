@@ -6,7 +6,7 @@ from scanner.firebase_analyzer import analyze_firebase_rules
 from scanner.schema_analyzer import analyze_schema
 from scanner.code_analyzer import analyze_api_route
 from scanner.env_analyzer import analyze_env_names
-from scanner.ai_analyzer import analyze_finding_with_ai, check_ollama_available
+from scanner.ai_analyzer import analyze_finding_with_ai, check_ai_available
 from utils.logger import get_logger
 from utils.helpers import is_valid_url, clean_url
 
@@ -156,12 +156,12 @@ async def ai_enhance_findings(request: dict):
     if not findings:
         raise HTTPException(status_code=400, detail="No findings provided")
 
-    # Check Ollama is running
-    ollama_ready = await check_ollama_available()
-    if not ollama_ready:
+    # Check AI is configured
+    ai_ready = await check_ai_available()
+    if not ai_ready:
         raise HTTPException(
             status_code=503,
-            detail="AI service unavailable. Make sure Ollama is running."
+            detail="AI service unavailable. Make sure GROQ_API_KEY is configured."
         )
 
     # Only enhance critical and high findings with AI
@@ -188,12 +188,12 @@ async def ai_enhance_findings(request: dict):
 
 @router.get("/ai/status")
 async def ai_status():
-    """Check if AI model is running and ready."""
-    available = await check_ollama_available()
+    """Check if AI model is configured and ready."""
+    available = await check_ai_available()
     return {
-        "ollama_running": available,
-        "model": "qwen2.5-coder:3b",
-        "status": "ready" if available else "offline"
+        "ai_available": available,
+        "model": "llama3-8b-8192",
+        "status": "ready" if available else "offline (Missing API Key)"
     }
 
 @router.post("/scan/full")
@@ -209,12 +209,12 @@ async def full_scan(request: ScanRequest):
         raise HTTPException(status_code=400, detail=url_result.get("error"))
 
     # Step 2 — check if AI is available
-    ai_ready = await check_ollama_available()
+    ai_ready = await check_ai_available()
 
     if not ai_ready:
-        # Return URL scan results without AI if Ollama is off
+        # Return URL scan results without AI if Groq is off
         url_result["ai_enhanced"] = False
-        url_result["ai_note"] = "Ollama not running — start it for AI fixes"
+        url_result["ai_note"] = "Groq AI disabled — configure GROQ_API_KEY for AI fixes"
         return url_result
 
     # Step 3 — enhance only critical + high findings with AI
