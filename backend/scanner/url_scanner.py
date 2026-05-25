@@ -16,7 +16,7 @@ from scanner.sca_scanner import run_sca_scan
 from utils.logger import get_logger
 from utils.helpers import calculate_risk_score, clean_url, is_valid_url
 # Add at top of url_scanner.py
-from scanner.ai_analyzer import check_ollama_available
+from scanner.ai_analyzer import check_ai_available
 
 logger = get_logger(__name__)
 
@@ -214,7 +214,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
     }
 
    # ── Check AI availability ─────────────────────────────────────────────────
-    ai_ready = await check_ollama_available()
+    ai_ready = await check_ai_available()
     result["ai_available"] = ai_ready
     result["ai_note"] = (
         "AI fix suggestions available — call /api/v1/scan/ai-enhance with findings"

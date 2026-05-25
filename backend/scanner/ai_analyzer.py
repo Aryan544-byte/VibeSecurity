@@ -206,6 +206,6 @@ def _parse_response(response: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-async def check_ollama_available() -> bool:
+async def check_ai_available() -> bool:
     """Check if AI is configured and ready."""
     return bool(os.getenv("GROQ_API_KEY"))
