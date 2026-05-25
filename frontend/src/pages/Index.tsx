@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { 
+  Shield, 
+  KeyRound, 
+  Database, 
+  Server, 
+  Bug, 
+  FileText, 
+  Box,
+  Link2,
+  Scan,
+  Sparkles,
+  ToggleLeft,
+  ToggleRight,
+  ArrowRight,
+  Mouse
+} from "lucide-react";
+import { NavBar } from "@/components/NavBar";
+import { Footer } from "@/components/Footer";
+import { AnimatedBackground } from "@/components/AnimatedBackground";
+import { cn } from "@/lib/utils";
+
+const features = [
+  {
+    icon: <KeyRound className="h-6 w-6 text-severity-critical" />,
+    badgeColor: "bg-severity-critical/10",
+    title: "Exposed API Keys",
+    body: "Detects accidentally committed secret keys in public JavaScript bundles - OpenAI, Stripe, AWS, and more.",
+  },
+  {
+    icon: <Database className="h-6 w-6 text-severity-medium" />,
+    badgeColor: "bg-severity-medium/10",
+    title: "Database Vulnerabilities",
+    body: "Tests Supabase RLS and Firebase security rules for misconfigurations exposing your data.",
+  },
+  {
+    icon: <Server className="h-6 w-6 text-severity-info" />,
+    badgeColor: "bg-severity-info/10",
+    title: "Infrastructure Flaws",
+    body: "Checks for rate limit gaps, open S3 buckets, and wildcard CORS configurations.",
+  },
+  {
+    icon: <Bug className="h-6 w-6 text-severity-high" />,
+    badgeColor: "bg-severity-high/10",
+    title: "Classic Exploits",
+    body: "Scans for SSRF, broken JWT tokens, path traversal, and outdated packages with known CVEs.",
+  },
+  {
+    icon: <FileText className="h-6 w-6 text-severity-safe" />,
+    badgeColor: "bg-severity-safe/10",
+    title: "Information Leaks",
+    body: "Finds exposed .env files, admin panels, debug modes, and stack traces in production.",
+  },
+  {
+    icon: <Box className="h-6 w-6 text-severity-medium" />,
+    badgeColor: "bg-severity-medium/10",
+    title: "Dependency Audit",
+    body: "Checks your NPM packages against known vulnerability databases for critical CVEs.",
+  },
+];
+
+const Index = () => {
+  const heroRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (window.location.hash.includes("access_token=")) {
+      navigate(`/auth/callback${window.location.hash}`, { replace: true });
+    }
+  }, [navigate]);
+
+  return (
+    <div className="relative min-h-screen bg-[#060A0E]">
+      <NavBar />
+
+      {/* HERO SECTION */}
+      <section ref={heroRef} className="relative flex min-h-[90vh] flex-col items-center justify-center overflow-hidden">
+        <AnimatedBackground />
+        
+        {/* Blue/Cyan radial overlay to mimic the bright network mesh */}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-[#00D68F]/10 via-[#060A0E]/80 to-[#060A0E]" />
+
+        <div className="container relative z-10 mx-auto flex flex-col items-center px-6 text-center animate-fade-in-up">
+
+
+          <h1 className="max-w-4xl text-5xl font-extrabold tracking-tight sm:text-7xl text-white">
+            Your Code’s Security,<br />
+            Automated
+          </h1>
+          <p className="mt-6 max-w-2xl text-lg text-[#8B8BA7]">
+            VibeSecurity scans your web apps for vulnerabilities before malicious hackers can exploit them. Built for developers who ship fast.
+          </p>
+
+          <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 w-full">
+            <Link
+              to="/audit"
+              className="flex h-12 items-center justify-center gap-2 rounded-md bg-[#00D68F] px-8 text-sm font-bold text-[#060A0E] transition-all hover:bg-[#00D68F]/90 hover:scale-105"
+            >
+              Start Your First Scan →
+            </Link>
+            <a
+              href="#how-it-works"
+              className="flex h-12 items-center justify-center rounded-md border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all hover:border-[#8B8BA7]/30 hover:text-white"
+            >
+              See How It Works
+            </a>
+          </div>
+        </div>
+
+        {/* Scroll indicator */}
+        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 animate-bounce flex h-10 w-6 items-start justify-center rounded-full border-2 border-[#1E1E2E] p-1">
+          <div className="h-2 w-1 rounded-full bg-[#00D68F]" />
+        </div>
+      </section>
+
+      {/* WHAT VIBEGUARD SCANS FOR */}
+      <section className="bg-[#060A0E] py-24">
+        <div className="container mx-auto px-6">
+          <div className="mb-16 text-center">
+            <h2 className="text-3xl font-bold sm:text-4xl">What VibeSecurity Scans For</h2>
+            <p className="mt-4 text-muted-foreground max-w-2xl mx-auto">
+              Comprehensive security checks designed for modern web stacks - React, Next.js, Supabase, Firebase, and more.
+            </p>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {features.map((f, i) => (
+              <div 
+                key={i} 
+                className="group relative rounded-xl border border-border bg-card/40 p-6 backdrop-blur-sm transition-all hover:border-primary/50"
+              >
+                <div className={cn("mb-4 flex h-10 w-10 items-center justify-center rounded-lg", f.badgeColor)}>
+                  {f.icon}
+                </div>
+                <h3 className="mb-2 text-lg font-bold">{f.title}</h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">{f.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* HOW IT WORKS */}
+      <section id="how-it-works" className="border-t border-border/40 bg-[#0A0D14] py-24">
+        <div className="container mx-auto px-6">
+          <div className="mb-16 text-center">
+            <h2 className="text-3xl font-bold sm:text-4xl">How It Works</h2>
+            <p className="mt-4 text-muted-foreground">
+              Three simple steps to secure your application.
+            </p>
+          </div>
+
+          <div className="relative mx-auto max-w-5xl">
+            {/* Connecting line */}
+            <div className="absolute left-[15%] right-[15%] top-12 hidden h-[2px] bg-border md:block" />
+
+            <div className="grid gap-10 text-center md:grid-cols-3">
+              {[
+                { n: "01", icon: Link2, title: "Enter Your URL", desc: "Paste the URL of your web app. VibeSecurity automatically discovers all pages and endpoints." },
+                { n: "02", icon: Scan, title: "Real-Time Scan", desc: "Our engine runs deep vulnerability checks in real-time. Watch live as findings are uncovered." },
+                { n: "03", icon: FileText, title: "Get Your Report", desc: "Receive a detailed security report with severity ratings, code snippets, and fix recommendations." }
+              ].map((step, i) => (
+                <div key={i} className="relative z-10 flex flex-col items-center">
+                  <div className="relative mb-6 flex h-24 w-24 items-center justify-center rounded-2xl bg-card border border-border shadow-card">
+                    <step.icon className="h-8 w-8 text-primary" />
+                    <span className="absolute -top-3 -right-3 flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+                      {step.n}
+                    </span>
+                  </div>
+                  <h3 className="mb-3 text-xl font-bold">{step.title}</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed px-4">{step.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* STATS */}
+      <section className="border-y border-border/40 bg-[#060A0E] py-16">
+        <div className="container mx-auto px-6">
+          <div className="grid grid-cols-2 gap-8 text-center md:grid-cols-4">
+            <div>
+              <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
+              <div className="text-3xl font-bold">10,000+</div>
+              <div className="text-sm text-muted-foreground">Apps Scanned</div>
+            </div>
+            <div>
+              <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
+              <div className="text-3xl font-bold">2.4M+</div>
+              <div className="text-sm text-muted-foreground">Vulnerabilities Found</div>
+            </div>
+            <div>
+              <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
+              <div className="text-3xl font-bold">99.9%</div>
+              <div className="text-sm text-muted-foreground">Uptime</div>
+            </div>
+            <div>
+              <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
+              <div className="text-3xl font-bold">5,000+</div>
+              <div className="text-sm text-muted-foreground">Developers Trust Us</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* CTA */}
+      <section className="bg-[#0A0D14] py-24">
+        <div className="container mx-auto px-6 text-center">
+          <h2 className="text-4xl font-bold sm:text-5xl">Ready to Secure Your App?</h2>
+          <p className="mt-6 text-lg text-muted-foreground">
+            Run your first scan in under 60 seconds. No setup required.
+          </p>
+          <div className="mt-10 flex justify-center">
+            <Link
+              to="/audit"
+              className="group flex h-14 items-center gap-2 rounded-md bg-primary px-8 text-base font-semibold text-primary-foreground transition-all hover:bg-primary-glow hover:shadow-glow-sm"
+            >
+              Start Free Scan <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+
+      <Footer />
+    </div>
+  );
+};
+
+export default Index;

@@ -1,0 +1,51 @@
+export type Severity = "critical" | "high" | "medium" | "low" | "info";
+export type RiskLevel = "clean" | "low" | "medium" | "high" | "critical";
+export type UserPlan = "free" | "pro" | "enterprise";
+export type BillingCycle = "monthly" | "1week";
+
+export interface Finding {
+  id: string;
+  title: string;
+  severity: Severity;
+  category: string;
+  technical_detail: string;
+  business_impact: string;
+  evidence?: string;
+  fix_available: boolean;
+  fix_code?: string | null;
+  fix_steps?: string[] | null;
+  ai_reasoning?: string | null;
+}
+
+export interface ScanResult {
+  scan_id: string;
+  url?: string;
+  status: string;
+  risk_score: number;
+  risk_level: RiskLevel;
+  findings: Finding[];
+  total_critical: number;
+  total_high: number;
+  total_medium: number;
+  total_low: number;
+  scan_duration_seconds: number;
+  js_bundles_scanned?: number;
+  endpoints_discovered?: number;
+  ai_enhanced?: boolean;
+  ai_enhanced_count?: number;
+}
+
+export interface SavedScan {
+  id: string;
+  scan_name: string | null;
+  scan_result: ScanResult;
+  created_at: string;
+}
+
+export interface CodeScanRequest {
+  rls_sql?: string;
+  firebase_rules?: string;
+  schema_sql?: string;
+  api_route_code?: string;
+  env_var_names?: string;
+}
