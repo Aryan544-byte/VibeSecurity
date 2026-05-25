@@ -1,0 +1,268 @@
+import asyncio
+import time
+import uuid
+from typing import Dict, Any
+
+from scanner.bundle_fetcher import fetch_bundles
+from scanner.secret_scanner import scan_for_secrets
+from scanner.header_auditor import audit_headers
+from scanner.endpoint_discovery import discover_endpoints, generate_endpoint_findings
+from scanner.rate_prober import probe_rate_limits
+from scanner.supabase_rls_tester import run_rls_scan
+from scanner.active_prober import run_active_probes
+from scanner.cloud_storage_tester import audit_cloud_storage
+from scanner.vulnerability_scanner import run_vulnerability_scans
+from scanner.sca_scanner import run_sca_scan
+from utils.logger import get_logger
+from utils.helpers import calculate_risk_score, clean_url, is_valid_url
+# Add at top of url_scanner.py
+from scanner.ai_analyzer import check_ollama_available
+
+logger = get_logger(__name__)
+
+
+async def run_url_scan(url: str) -> Dict[str, Any]:
+    """
+    Master scan orchestrator.
+    Runs all Phase 1 checks and returns unified result.
+    """
+    start_time = time.monotonic()
+    url = clean_url(url)
+
+    if not is_valid_url(url):
+        return {
+            "error": "Invalid URL provided",
+            "scan_id": str(uuid.uuid4()),
+            "status": "failed",
+        }
+
+    logger.info(f"Starting full scan of {url}")
+
+    scan_id = str(uuid.uuid4())
+    all_findings = []
+
+    # ── Step 1: Fetch JS bundles via Playwright ───────────────────────────────
+    logger.info("Step 1/6 — Fetching JS bundles")
+    bundle_data = await fetch_bundles(url)
+
+    if bundle_data.get("error"):
+        logger.warning(f"Bundle fetch error: {bundle_data['error']}")
+
+    js_content = bundle_data.get("js_content", "")
+    bundle_urls = bundle_data.get("bundle_urls", [])
+    response_headers = bundle_data.get("response_headers", {})
+
+    # ── Step 2: Scan for exposed secrets ─────────────────────────────────────
+    logger.info("Step 2/6 — Scanning for exposed secrets")
+    secret_findings_raw = scan_for_secrets(js_content, url)
+
+    for f in secret_findings_raw:
+        all_findings.append(_format_finding(
+            id=f["pattern_id"],
+            title=f["name"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical"],
+            business=f["business"],
+            location=f.get("location"),
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 3: Audit HTTP headers ────────────────────────────────────────────
+    logger.info("Step 3/6 — Auditing HTTP headers")
+    header_findings_raw = audit_headers(response_headers, url)
+
+    for f in header_findings_raw:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["name"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical"],
+            business=f["business"],
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 4: Discover endpoints ────────────────────────────────────────────
+    logger.info("Step 4/6 — Discovering API endpoints")
+    endpoint_data = discover_endpoints(js_content)
+    endpoint_findings_raw = generate_endpoint_findings(endpoint_data, url)
+
+    for f in endpoint_findings_raw:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["name"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical"],
+            business=f["business"],
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 5: Probe rate limits ─────────────────────────────────────────────
+    logger.info("Step 5/6 — Probing rate limits")
+    api_routes = endpoint_data.get("api_routes", [])
+    rate_findings_raw = await probe_rate_limits(api_routes, url)
+
+    for f in rate_findings_raw:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["name"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical"],
+            business=f["business"],
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 6: RLS test with Supabase anon key ───────────────────────────────
+    logger.info("Step 6/8 — Testing Supabase RLS with anon key")
+    supabase_tables = endpoint_data.get("supabase_tables", [])
+    rls_result = await run_rls_scan(js_content, supabase_tables)
+
+    for f in rls_result.get("findings", []):
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["name"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical"],
+            business=f["business"],
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 7: Active Network Probing ────────────────────────────────────────
+    logger.info("Step 7/8 — Running active network probes (Source Maps, CORS, GraphQL, Paths)")
+    endpoints_to_test = [ep["path"] for ep in endpoint_data.get("api_routes", [])]
+    active_findings = await run_active_probes(url, bundle_urls, endpoints_to_test)
+    for f in active_findings:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["title"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical_detail"],
+            business=f["business_impact"],
+            location=f.get("location"),
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 8: Cloud Storage Exposure Tests ──────────────────────────────────
+    logger.info("Step 8/8 — Testing cloud storage bucket access")
+    storage_findings = await audit_cloud_storage(js_content)
+    for f in storage_findings:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["title"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical_detail"],
+            business=f["business_impact"],
+            location=f.get("location"),
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 9: Advanced Vulnerability Scans ─────────────────────────────────
+    logger.info("Step 9/10 — Running advanced vulnerability checks (CVE-2025-29927, SSRF, Enumeration, JWT, CSP...)")
+    vuln_findings = await run_vulnerability_scans(url, js_content, response_headers)
+    for f in vuln_findings:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["title"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical_detail"],
+            business=f["business_impact"],
+            location=f.get("location"),
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Step 10: SCA — Package CVE check + S3 Bucket Scan ────────────────────
+    logger.info("Step 10/10 — SCA: package.json CVE scan (OSV.dev) + AWS S3 bucket testing")
+    sca_findings = await run_sca_scan(js_content, url)
+    for f in sca_findings:
+        all_findings.append(_format_finding(
+            id=f["id"],
+            title=f["title"],
+            severity=f["severity"],
+            category=f["category"],
+            technical=f["technical_detail"],
+            business=f["business_impact"],
+            location=f.get("location"),
+            evidence=f.get("evidence"),
+        ))
+
+    # ── Build final result ────────────────────────────────────────────────────
+    duration = round(time.monotonic() - start_time, 2)
+    risk_score = _calculate_score(all_findings)
+
+    result = {
+        "scan_id": scan_id,
+        "url": url,
+        "status": "complete",
+        "risk_score": risk_score,
+        "risk_level": _risk_level(risk_score),
+        "findings": all_findings,
+        "total_critical": sum(1 for f in all_findings if f["severity"] == "critical"),
+        "total_high": sum(1 for f in all_findings if f["severity"] == "high"),
+        "total_medium": sum(1 for f in all_findings if f["severity"] == "medium"),
+        "total_low": sum(1 for f in all_findings if f["severity"] == "low"),
+        "scan_duration_seconds": duration,
+        "js_bundles_scanned": len(bundle_urls),
+        "endpoints_discovered": endpoint_data.get("total_count", 0),
+        "supabase_detected": rls_result.get("supabase_found", False),
+    }
+
+   # ── Check AI availability ─────────────────────────────────────────────────
+    ai_ready = await check_ollama_available()
+    result["ai_available"] = ai_ready
+    result["ai_note"] = (
+        "AI fix suggestions available — call /api/v1/scan/ai-enhance with findings"
+        if ai_ready else
+        "Start Ollama to enable AI fix suggestions"
+    )
+
+    logger.info(
+        f"Scan complete in {duration}s — "
+        f"Risk score: {risk_score} — "
+        f"{result['total_critical']} critical, "
+        f"{result['total_high']} high findings"
+    )
+
+    return result
+
+
+def _format_finding(
+    id, title, severity, category,
+    technical, business, location=None, evidence=None
+) -> Dict[str, Any]:
+    return {
+        "id": id,
+        "title": title,
+        "severity": severity,
+        "category": category,
+        "technical_detail": technical,
+        "business_impact": business,
+        "location": location,
+        "evidence": evidence,
+        "fix_available": False,  # Phase 3 adds AI fixes
+        "fix_code": None,
+    }
+
+
+def _calculate_score(findings: list) -> int:
+    weights = {"critical": 25, "high": 15, "medium": 8, "low": 3, "info": 1}
+    score = sum(weights.get(f["severity"], 0) for f in findings)
+    return min(score, 100)
+
+
+def _risk_level(score: int) -> str:
+    if score >= 75:
+        return "critical"
+    elif score >= 50:
+        return "high"
+    elif score >= 25:
+        return "medium"
+    elif score > 0:
+        return "low"
+    return "clean"

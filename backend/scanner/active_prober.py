@@ -1,0 +1,761 @@
+import asyncio
+import httpx
+from typing import List, Dict, Any
+from urllib.parse import urlparse, urljoin
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: List[str]) -> List[Dict[str, Any]]:
+    """Runs active network probes in parallel."""
+    findings = []
+    
+    async with httpx.AsyncClient(timeout=5.0, verify=False) as client:
+        # 1. Source map checking
+        source_map_tasks = [probe_source_map(client, url) for url in bundle_urls]
+        
+        # 2. Common path fuzzing
+        common_paths = ['/.env', '/.git/config', '/.next/build-manifest.json', '/package.json', '/docker-compose.yml', '/.aws/credentials']
+        path_tasks = [probe_common_path(client, base_url, path) for path in common_paths]
+        
+        # 3. CORS Reflection
+        cors_tasks = [probe_cors(client, base_url, ep) for ep in endpoints]
+        
+        # 4. GraphQL Introspection
+        graphql_tasks = [probe_graphql(client, base_url)]
+
+        # 5. NEW: Robots.txt leak scan
+        robots_task = [probe_robots_txt(client, base_url)]
+
+        # 6. NEW: Admin panel exposure
+        admin_task = [probe_admin_panels(client, base_url)]
+
+        # 7. NEW: Swagger / OpenAPI docs exposed
+        swagger_task = [probe_swagger_docs(client, base_url)]
+
+        # 8. NEW: Debug endpoints
+        debug_task = [probe_debug_endpoints(client, base_url)]
+
+        # 9. NEW: .git directory exposed
+        git_task = [probe_git_directory(client, base_url)]
+
+        # 10. NEW: Directory listing
+        dir_listing_task = [probe_directory_listing(client, base_url)]
+
+        # 11. NEW: Cookie security flags
+        cookie_task = [probe_cookie_security(client, base_url)]
+
+        # 12. NEW: JS library version fingerprinting
+        lib_task = [probe_js_library_versions(client, bundle_urls)]
+
+        # 13. NEW: Error page stack trace exposure
+        error_task = [probe_error_page_info(client, base_url)]
+
+        # 14. NEW: Open redirect vulnerability
+        redirect_task = [probe_open_redirect(client, base_url)]
+
+        # 15. NEW: Mixed content (HTTP assets on HTTPS page)
+        mixed_content_task = [probe_mixed_content(client, base_url)]
+
+        # 16. NEW: Preview deployment domains
+        preview_deploy_task = [probe_preview_deployments(base_url)]
+
+        results = await asyncio.gather(
+            *source_map_tasks,
+            *path_tasks,
+            *cors_tasks,
+            *graphql_tasks,
+            *robots_task,
+            *admin_task,
+            *swagger_task,
+            *debug_task,
+            *git_task,
+            *dir_listing_task,
+            *cookie_task,
+            *lib_task,
+            *error_task,
+            *redirect_task,
+            *mixed_content_task,
+            *preview_deploy_task,
+            return_exceptions=True
+        )
+        
+        for r in results:
+            if isinstance(r, dict):
+                findings.append(r)
+            elif isinstance(r, list):
+                findings.extend(r)
+                
+    return findings
+
+
+# ── FINAL BATCH NEW PROBES ────────────────────────────────────────────────────
+
+async def probe_js_library_versions(client: httpx.AsyncClient, bundle_urls: List[str]) -> Dict[str, Any]:
+    """Detect known vulnerable JS library versions in bundle content."""
+    # Known vulnerable version patterns: library name → (regex for version, min safe version label)
+    VULNERABLE_LIBS = [
+        ("jQuery",      r'jquery[/\s@v]*([12]\.\d+\.\d+)',       "3.x"),
+        ("lodash",      r'lodash[/\s@v]*([34]\.\d+\.\d+)',        "4.17.21"),
+        ("moment",      r'moment[/\s@v]*(2\.\d+\.\d+)',           "N/A (deprecated)"),
+        ("angularjs",   r'angular[/\s@v]*(1\.\d+\.\d+)',          "2+"),
+        ("bootstrap",   r'bootstrap[/\s@v]*([23]\.\d+\.\d+)',     "5.x"),
+        ("handlebars",  r'handlebars[/\s@v]*(4\.0\.[0-6])',       "4.7.7"),
+        ("marked",      r'marked[/\s@v]*(0\.[3-7]\.\d+)',         "4.x"),
+        ("axios",       r'axios[/\s@v]*(0\.[1-9]\.\d+)',          "1.x"),
+    ]
+    found = []
+    for bundle_url in bundle_urls[:3]:  # Limit to first 3 bundles
+        try:
+            res = await client.get(bundle_url, follow_redirects=True)
+            if res.status_code != 200:
+                continue
+            content = res.text[:50000]  # First 50KB
+            for lib_name, pattern, safe_version in VULNERABLE_LIBS:
+                match = re.search(pattern, content, re.IGNORECASE)
+                if match:
+                    version = match.group(1)
+                    found.append(f"{lib_name} v{version}")
+        except Exception:
+            pass
+
+    if found:
+        return {
+            "id": "outdated_js_libraries",
+            "title": f"Outdated/Vulnerable JS Libraries Detected: {', '.join(found)}",
+            "severity": "high",
+            "category": "Vulnerable Dependencies",
+            "technical_detail": (
+                f"Detected older versions of JavaScript libraries in the bundle: {', '.join(found)}. "
+                "These versions have known CVEs (security vulnerabilities) that are publicly documented "
+                "and actively exploited. Attackers use version fingerprinting to target known exploits."
+            ),
+            "business_impact": (
+                "Using libraries with known CVEs means attackers have a pre-written exploit for your app. "
+                "Old jQuery versions are vulnerable to XSS, old lodash to prototype pollution, "
+                "old moment.js to ReDoS attacks. Update to latest versions immediately."
+            ),
+            "location": bundle_urls[0] if bundle_urls else None,
+            "evidence": f"Detected: {', '.join(found)}",
+            "fix_available": False,
+            "fix_code": None
+        }
+    return None
+
+
+import re as _re  # Already imported at top, alias for use inside function scope
+
+async def probe_error_page_info(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check if error pages leak stack traces or internal path information."""
+    # Hit a path that is unlikely to exist to trigger a 404/500
+    test_paths = [
+        "/__vibeguard_test_nonexistent_path_xyz__",
+        "/api/__vibeguard_test_xyz__",
+        "/api/v1/__vibeguard_test_xyz__",
+    ]
+    stack_trace_patterns = [
+        r'at\s+\w+\s*\(.*\.js:\d+:\d+\)',   # JS stack trace
+        r'Traceback \(most recent call last\)',  # Python
+        r'at\s+[A-Za-z.]+\.java:\d+',           # Java
+        r'System\.Web\.HttpException',           # ASP.NET
+        r'Warning:.*on line \d+',               # PHP
+        r'Fatal error:.*in .* on line',         # PHP fatal
+        r'undefined.*TypeError|ReferenceError', # Node.js
+        r'/home/\w+/|/var/www/|/usr/src/',      # Absolute paths in errors
+        r'node_modules/',                        # Node internal paths
+    ]
+    for path in test_paths:
+        url = urljoin(base_url, path)
+        try:
+            res = await client.get(url, follow_redirects=True)
+            content = res.text
+            if len(content) < 10:
+                continue
+            for pattern in stack_trace_patterns:
+                if re.search(pattern, content, re.IGNORECASE):
+                    return {
+                        "id": "error_page_stack_trace",
+                        "title": "Error Pages Expose Stack Traces / Internal Paths",
+                        "severity": "medium",
+                        "category": "Information Disclosure",
+                        "technical_detail": (
+                            f"A request to a non-existent path ({url}) triggered an error page "
+                            "that contains stack trace information, internal file paths, or "
+                            "framework-specific error details."
+                        ),
+                        "business_impact": (
+                            "Stack traces reveal your file system structure, library versions, "
+                            "framework details, and internal logic to attackers — accelerating "
+                            "targeted attacks. Set NODE_ENV=production or configure custom error "
+                            "pages that show user-friendly messages only."
+                        ),
+                        "location": url,
+                        "evidence": f"Stack trace/path pattern found in error response at {url}",
+                        "fix_available": False,
+                        "fix_code": None
+                    }
+        except Exception:
+            pass
+    return None
+
+
+async def probe_open_redirect(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check for open redirect vulnerabilities via common redirect parameters."""
+    evil_url = "https://evil-vibeguard-test.com"
+    redirect_params = [
+        f"?redirect={evil_url}",
+        f"?redirect_to={evil_url}",
+        f"?next={evil_url}",
+        f"?url={evil_url}",
+        f"?return={evil_url}",
+        f"?returnUrl={evil_url}",
+        f"?return_url={evil_url}",
+        f"?goto={evil_url}",
+        f"?continue={evil_url}",
+        f"?dest={evil_url}",
+    ]
+    for param in redirect_params:
+        test_url = base_url.rstrip('/') + param
+        try:
+            res = await client.get(test_url, follow_redirects=False)
+            location = res.headers.get("location", "")
+            if res.status_code in (301, 302, 303, 307, 308) and evil_url in location:
+                return {
+                    "id": "open_redirect",
+                    "title": f"Open Redirect Vulnerability Detected",
+                    "severity": "medium",
+                    "category": "Open Redirect",
+                    "technical_detail": (
+                        f"The application redirected to an arbitrary external URL via '{param}'. "
+                        f"Redirect parameter accepted and followed to: {location[:80]}"
+                    ),
+                    "business_impact": (
+                        "Open redirects are used in phishing attacks. Attackers send users a link "
+                        "to your trusted domain that silently bounces them to a fake login page. "
+                        "Since the link starts with your real domain, users trust it. "
+                        "Validate redirect destinations against an allowlist of trusted URLs."
+                    ),
+                    "location": test_url,
+                    "evidence": f"HTTP {res.status_code} Location: {location[:80]}",
+                    "fix_available": False,
+                    "fix_code": None
+                }
+        except Exception:
+            pass
+    return None
+
+
+async def probe_mixed_content(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check if an HTTPS page loads resources over HTTP (mixed content)."""
+    if not base_url.startswith("https://"):
+        return None  # Only relevant for HTTPS sites
+    try:
+        res = await client.get(base_url, follow_redirects=True)
+        if res.status_code != 200:
+            return None
+        html = res.text
+        # Look for http:// in src, href, action attributes
+        http_asset_patterns = [
+            r'src=["\']http://[^"\']+["\']',
+            r'href=["\']http://[^"\']+\.(?:css|js)["\']',
+            r'action=["\']http://[^"\']+["\']',
+            r'url\(["\']?http://[^"\'\)]+["\']?\)',  # CSS url()
+        ]
+        found_assets = []
+        for pattern in http_asset_patterns:
+            matches = re.findall(pattern, html, re.IGNORECASE)
+            found_assets.extend(matches[:3])  # Max 3 per pattern
+        if found_assets:
+            return {
+                "id": "mixed_content",
+                "title": "Mixed Content: HTTP Resources Loaded on HTTPS Page",
+                "severity": "medium",
+                "category": "Transport Security",
+                "technical_detail": (
+                    f"HTTPS page at {base_url} loads {len(found_assets)} resource(s) over HTTP. "
+                    f"Examples: {', '.join(found_assets[:2])}"
+                ),
+                "business_impact": (
+                    "HTTP resources on an HTTPS page break the security guarantee of HTTPS. "
+                    "Attackers on the same network (coffee shops, airports) can intercept "
+                    "and modify these HTTP resources, injecting malicious scripts or content "
+                    "into your HTTPS page. Browsers block mixed content and show security warnings."
+                ),
+                "location": base_url,
+                "evidence": f"{len(found_assets)} HTTP asset(s) found: {', '.join(found_assets[:1])[:80]}",
+                "fix_available": False,
+                "fix_code": None
+            }
+    except Exception:
+        pass
+    return None
+
+async def probe_preview_deployments(base_url: str) -> Dict[str, Any]:
+    """Check if the URL is a Vercel, Netlify, or similar preview domain."""
+    preview_domains = [".vercel.app", ".netlify.app", ".herokuapp.com", ".onrender.com", ".pages.dev"]
+    from urllib.parse import urlparse
+    netloc = urlparse(base_url).netloc.lower()
+    
+    for domain in preview_domains:
+        if netloc.endswith(domain):
+            return {
+                "id": "preview_deployment_exposure",
+                "title": f"Preview Deployment Detected: {domain}",
+                "severity": "medium",
+                "category": "Infrastructure Security",
+                "technical_detail": (
+                    f"The application is hosted on a preview or default provider domain ({domain}). "
+                    "Preview deployments often bypass authentication and can expose unreleased features "
+                    "or development databases if Vercel Protection (or equivalent) is disabled."
+                ),
+                "business_impact": (
+                    "Search engines may index your preview deployments, leaking upcoming features to competitors. "
+                    "Attackers use search engine dorks to find unprotected preview URLs and exploit them. "
+                    "Enable Vercel Protection (SSO/Password) for all preview deployments."
+                ),
+                "location": base_url,
+                "evidence": f"Domain {netloc} matches preview domain pattern",
+                "fix_available": False,
+                "fix_code": None
+            }
+    return None
+
+async def probe_source_map(client: httpx.AsyncClient, bundle_url: str) -> Dict[str, Any]:
+    if not bundle_url.endswith('.js'):
+        return None
+    map_url = f"{bundle_url}.map"
+    try:
+        res = await client.head(map_url, follow_redirects=True)
+        if res.status_code == 200 and 'application/json' in res.headers.get('content-type', '').lower():
+            return {
+                "id": "source_map_exposure",
+                "title": "Source Map Exposed",
+                "severity": "high",
+                "category": "Information Disclosure",
+                "technical_detail": f"Found source map at {map_url}",
+                "business_impact": "Attackers can download the entire un-minified frontend source code, including comments, hardcoded logic, and potentially secrets.",
+                "location": map_url,
+                "evidence": f"HTTP 200 OK for {map_url}",
+                "fix_available": False,
+                "fix_code": None
+            }
+    except Exception:
+        pass
+    return None
+
+async def probe_common_path(client: httpx.AsyncClient, base_url: str, path: str) -> Dict[str, Any]:
+    url = urljoin(base_url, path)
+    try:
+        res = await client.get(url, follow_redirects=True)
+        if res.status_code == 200:
+            content = res.text.lower()
+            
+            # Vite dev server often returns the index.html for unknown paths (SPA fallback)
+            if ('<html' in content) or len(content) < 5:
+                return None
+                
+            is_sensitive = False
+            if 'package.json' in path and ('"dependencies"' in content or '"version"' in content):
+                is_sensitive = True
+            elif '.env' in path and ('=' in content and ('key' in content or 'password' in content or 'secret' in content or 'token' in content)):
+                is_sensitive = True
+            elif '.git' in path and ('[core]' in content or 'repositoryformatversion' in content):
+                is_sensitive = True
+            elif '.aws' in path and ('[default]' in content or 'aws_access_key_id' in content):
+                is_sensitive = True
+                
+            if is_sensitive:
+                return {
+                    "id": "common_path_exposure",
+                    "title": f"Sensitive File Exposed: {path}",
+                    "severity": "critical",
+                    "category": "Information Disclosure",
+                    "technical_detail": f"Found exposed sensitive file at {url}",
+                    "business_impact": "Directly exposes application configuration, secrets, or internal deployment structures.",
+                    "location": url,
+                    "evidence": f"HTTP 200 OK, snippet: {content[:30]}",
+                    "fix_available": False,
+                    "fix_code": None
+                }
+    except Exception:
+        pass
+    return None
+
+async def probe_cors(client: httpx.AsyncClient, base_url: str, endpoint: str) -> Dict[str, Any]:
+    if not endpoint.startswith('/'):
+        endpoint = '/' + endpoint
+    url = urljoin(base_url, endpoint)
+    evil_origin = "https://evil-vibeguard-test.com"
+    try:
+        res = await client.options(url, headers={"Origin": evil_origin, "Access-Control-Request-Method": "GET"})
+        allow_origin = res.headers.get("Access-Control-Allow-Origin", "")
+        allow_creds = res.headers.get("Access-Control-Allow-Credentials", "")
+        
+        if allow_origin == evil_origin or allow_origin == "*":
+            if allow_creds.lower() == "true":
+                return {
+                    "id": "cors_misconfig",
+                    "title": "Insecure CORS Policy",
+                    "severity": "high",
+                    "category": "Security Misconfiguration",
+                    "technical_detail": f"Endpoint reflects arbitrary Origin with credentials allowed.",
+                    "business_impact": "Attackers can perform Cross-Site Request Forgery (CSRF) and steal authenticated data from logged-in users.",
+                    "location": url,
+                    "evidence": f"Access-Control-Allow-Origin: {allow_origin}, Access-Control-Allow-Credentials: {allow_creds}",
+                    "fix_available": False,
+                    "fix_code": None
+                }
+    except Exception:
+        pass
+    return None
+
+async def probe_graphql(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    paths = ['/graphql', '/api/graphql', '/v1/graphql']
+    query = {"query": "{ __schema { types { name } } }"}
+    for path in paths:
+        url = urljoin(base_url, path)
+        try:
+            res = await client.post(url, json=query)
+            if res.status_code == 200 and '__schema' in res.text:
+                return {
+                    "id": "graphql_introspection",
+                    "title": "GraphQL Introspection Enabled",
+                    "severity": "high",
+                    "category": "Information Disclosure",
+                    "technical_detail": f"GraphQL introspection query succeeded at {url}",
+                    "business_impact": "Attackers can dump the entire API schema, discovering hidden queries, mutations, and internal data structures.",
+                    "location": url,
+                    "evidence": "Successfully executed __schema query.",
+                    "fix_available": False,
+                    "fix_code": None
+                }
+        except Exception:
+            pass
+    return None
+
+
+# ── NEW PROBES ─────────────────────────────────────────────────────────────────
+
+async def probe_robots_txt(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check if robots.txt leaks sensitive internal paths."""
+    url = urljoin(base_url, "/robots.txt")
+    sensitive_paths = ["/admin", "/internal", "/manage", "/dashboard", "/api-docs",
+                       "/config", "/staging", "/dev", "/backup", "/private", "/secret"]
+    try:
+        res = await client.get(url, follow_redirects=True)
+        if res.status_code == 200 and "disallow" in res.text.lower():
+            content = res.text.lower()
+            found_paths = [p for p in sensitive_paths if p in content]
+            if found_paths:
+                return {
+                    "id": "robots_txt_leaks_paths",
+                    "title": "robots.txt Leaks Internal Admin Paths",
+                    "severity": "medium",
+                    "category": "Information Disclosure",
+                    "technical_detail": (
+                        f"robots.txt found at {url} with Disallow entries pointing to sensitive paths: "
+                        f"{', '.join(found_paths)}. Robots.txt is publicly readable — "
+                        "listing secret paths here is the opposite of hiding them."
+                    ),
+                    "business_impact": (
+                        "Attackers and bots read robots.txt as a roadmap to your most sensitive pages. "
+                        "Disallowing a path in robots.txt tells every bot exactly where your admin panel is. "
+                        "Remove sensitive paths from robots.txt and protect them with authentication instead."
+                    ),
+                    "location": url,
+                    "evidence": f"Disallowed paths found: {', '.join(found_paths)}",
+                    "fix_available": False,
+                    "fix_code": None
+                }
+    except Exception:
+        pass
+    return None
+
+
+async def probe_admin_panels(client: httpx.AsyncClient, base_url: str) -> List[Dict[str, Any]]:
+    """Check if admin panels are accessible without authentication."""
+    admin_paths = [
+        "/admin", "/admin/", "/admin/login",
+        "/wp-admin", "/wp-admin/",
+        "/manage", "/management",
+        "/dashboard/admin",
+        "/control", "/controlpanel",
+        "/cpanel", "/admin-panel",
+        "/_admin",
+    ]
+    findings = []
+    for path in admin_paths:
+        url = urljoin(base_url, path)
+        try:
+            res = await client.get(url, follow_redirects=False)
+            # 200 means open, 403 means server knows about it
+            # We only care if they return a page (not redirect to login)
+            if res.status_code == 200:
+                content = res.text.lower()
+                # Avoid false positives from SPA fallback (index.html redirect)
+                if "<html" in content and ("admin" in content or "dashboard" in content or "manage" in content or "panel" in content):
+                    findings.append({
+                        "id": f"admin_panel_open_{path.strip('/').replace('/', '_')}",
+                        "title": f"Admin Panel Accessible Without Auth: {path}",
+                        "severity": "critical",
+                        "category": "Missing Authentication",
+                        "technical_detail": (
+                            f"Admin path '{path}' returned HTTP 200 without requiring authentication. "
+                            "The page appears to contain admin-related content."
+                        ),
+                        "business_impact": (
+                            "Your admin panel is open to the public internet. "
+                            "Anyone can access it without logging in — no hacking required. "
+                            "Add authentication middleware to ALL admin routes immediately."
+                        ),
+                        "location": url,
+                        "evidence": f"HTTP 200 at {url}, content contains admin keywords",
+                        "fix_available": False,
+                        "fix_code": None
+                    })
+        except Exception:
+            pass
+    return findings
+
+
+async def probe_swagger_docs(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check if Swagger/OpenAPI API documentation is publicly accessible in production."""
+    swagger_paths = [
+        "/swagger.json", "/openapi.json",
+        "/api-docs", "/api-docs/",
+        "/swagger-ui", "/swagger-ui.html",
+        "/docs", "/redoc",
+        "/v1/docs", "/api/v1/docs",
+    ]
+    for path in swagger_paths:
+        url = urljoin(base_url, path)
+        try:
+            res = await client.get(url, follow_redirects=True)
+            if res.status_code == 200:
+                content = res.text.lower()
+                is_swagger = (
+                    "swagger" in content or
+                    "openapi" in content or
+                    '"paths"' in content or
+                    "swaggerui" in content or
+                    "api documentation" in content
+                )
+                if is_swagger:
+                    return {
+                        "id": "swagger_docs_exposed",
+                        "title": f"API Documentation Publicly Exposed: {path}",
+                        "severity": "high",
+                        "category": "Information Disclosure",
+                        "technical_detail": (
+                            f"Swagger/OpenAPI documentation found at {url}. "
+                            "This exposes a complete map of all API endpoints, parameters, request/response schemas, "
+                            "and authentication requirements."
+                        ),
+                        "business_impact": (
+                            "Attackers get a full blueprint of your API for free — every endpoint, "
+                            "every parameter, every data structure. This dramatically accelerates targeted attacks. "
+                            "Disable Swagger UI in production or protect it behind authentication."
+                        ),
+                        "location": url,
+                        "evidence": f"HTTP 200 with API documentation content at {url}",
+                        "fix_available": False,
+                        "fix_code": None
+                    }
+        except Exception:
+            pass
+    return None
+
+
+async def probe_debug_endpoints(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check for exposed debug and diagnostic endpoints."""
+    debug_paths = [
+        "/phpinfo.php", "/info.php",
+        "/server-status", "/server-info",
+        "/_debug", "/_debug/",
+        "/actuator", "/actuator/health", "/actuator/env", "/actuator/beans",
+        "/__debug__", "/.well-known/security.txt",
+        "/debug", "/debug/vars",
+        "/metrics", "/health",
+        "/status",
+    ]
+    high_risk = ["/phpinfo.php", "/info.php", "/actuator/env", "/_debug", "/__debug__", "/debug/vars"]
+
+    for path in debug_paths:
+        url = urljoin(base_url, path)
+        try:
+            res = await client.get(url, follow_redirects=True)
+            if res.status_code == 200:
+                content = res.text.lower()
+                # Avoid SPA fallback false positives
+                if len(content) < 20:
+                    continue
+
+                is_debug = (
+                    "php version" in content or
+                    "server software" in content or
+                    "environment" in content and "path" in content or
+                    "beans" in content or
+                    "classpath" in content or
+                    "stacktrace" in content or
+                    ("heap" in content and "memory" in content)
+                )
+
+                severity = "critical" if path in high_risk else "medium"
+
+                if is_debug:
+                    return {
+                        "id": f"debug_endpoint_exposed_{path.strip('/').replace('/', '_')}",
+                        "title": f"Debug Endpoint Exposed: {path}",
+                        "severity": severity,
+                        "category": "Information Disclosure",
+                        "technical_detail": (
+                            f"Debug/diagnostic endpoint '{path}' is publicly accessible and "
+                            "returning detailed server information."
+                        ),
+                        "business_impact": (
+                            "Debug endpoints expose server version, file paths, environment variables, "
+                            "and internal configuration — giving attackers a detailed map of your infrastructure. "
+                            "These should be disabled or restricted to internal IPs only in production."
+                        ),
+                        "location": url,
+                        "evidence": f"HTTP 200 with debug content at {url}",
+                        "fix_available": False,
+                        "fix_code": None
+                    }
+        except Exception:
+            pass
+    return None
+
+
+async def probe_git_directory(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check if .git directory is exposed — allows full source code download."""
+    git_head_url = urljoin(base_url, "/.git/HEAD")
+    try:
+        res = await client.get(git_head_url, follow_redirects=True)
+        if res.status_code == 200:
+            content = res.text.strip()
+            # .git/HEAD contains "ref: refs/heads/main" or a commit hash
+            if content.startswith("ref:") or (len(content) == 40 and all(c in "0123456789abcdef" for c in content)):
+                return {
+                    "id": "git_directory_exposed",
+                    "title": "Git Repository Directory Exposed",
+                    "severity": "critical",
+                    "category": "Information Disclosure",
+                    "technical_detail": (
+                        f"The .git directory is publicly accessible at {git_head_url}. "
+                        f"HEAD content: '{content[:50]}'. "
+                        "Attackers can reconstruct the entire git history using tools like git-dumper."
+                    ),
+                    "business_impact": (
+                        "Your ENTIRE source code history is downloadable by anyone — "
+                        "including every secret, password, and API key that was EVER committed, "
+                        "even if deleted in a later commit. This is one of the most severe leaks possible. "
+                        "Block access to /.git/ in your web server configuration immediately."
+                    ),
+                    "location": git_head_url,
+                    "evidence": f"HTTP 200 at {git_head_url}, content: {content[:60]}",
+                    "fix_available": False,
+                    "fix_code": None
+                }
+    except Exception:
+        pass
+    return None
+
+
+async def probe_directory_listing(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+    """Check if directory listing is enabled on the web server."""
+    # Check common directories that might have listing enabled
+    test_paths = ["/static/", "/assets/", "/public/", "/files/", "/uploads/"]
+    for path in test_paths:
+        url = urljoin(base_url, path)
+        try:
+            res = await client.get(url, follow_redirects=True)
+            if res.status_code == 200:
+                content = res.text.lower()
+                # Apache/nginx directory listing signatures
+                is_listing = (
+                    "index of" in content or
+                    "directory listing" in content or
+                    ("<a href=" in content and ("parent directory" in content or "../" in content))
+                )
+                if is_listing:
+                    return {
+                        "id": "directory_listing_enabled",
+                        "title": f"Directory Listing Enabled: {path}",
+                        "severity": "high",
+                        "category": "Information Disclosure",
+                        "technical_detail": (
+                            f"Web server is returning a directory index for {url}. "
+                            "This means the server lists all files in the directory like a file browser."
+                        ),
+                        "business_impact": (
+                            "Attackers can browse all your files and downloads them directly. "
+                            "User uploads, configuration files, and internal documents become fully public. "
+                            "Disable directory listing in your web server config."
+                        ),
+                        "location": url,
+                        "evidence": f"HTTP 200 with directory index content at {url}",
+                        "fix_available": False,
+                        "fix_code": None
+                    }
+        except Exception:
+            pass
+    return None
+
+
+async def probe_cookie_security(client: httpx.AsyncClient, base_url: str) -> List[Dict[str, Any]]:
+    """Check if session cookies are missing security flags."""
+    findings = []
+    try:
+        res = await client.get(base_url, follow_redirects=True)
+        set_cookie_headers = res.headers.get_list("set-cookie") if hasattr(res.headers, 'get_list') else []
+
+        # httpx stores multiple values differently
+        raw_headers = res.headers.multi_items()
+        cookies = [v for k, v in raw_headers if k.lower() == "set-cookie"]
+
+        for cookie in cookies:
+            cookie_lower = cookie.lower()
+            name = cookie.split("=")[0].strip()
+
+            # Only flag session-like cookies
+            is_session_cookie = any(
+                kw in name.lower()
+                for kw in ["session", "token", "auth", "sid", "user", "jwt", "access", "refresh"]
+            )
+            if not is_session_cookie:
+                continue
+
+            missing_flags = []
+            if "httponly" not in cookie_lower:
+                missing_flags.append("HttpOnly")
+            if "secure" not in cookie_lower and base_url.startswith("https"):
+                missing_flags.append("Secure")
+            if "samesite" not in cookie_lower:
+                missing_flags.append("SameSite")
+
+            if missing_flags:
+                findings.append({
+                    "id": f"cookie_missing_flags_{name}",
+                    "title": f"Session Cookie Missing Security Flags: {name}",
+                    "severity": "high",
+                    "category": "Cookie Security",
+                    "technical_detail": (
+                        f"Cookie '{name}' is missing security flags: {', '.join(missing_flags)}. "
+                        f"Full Set-Cookie: {cookie[:120]}"
+                    ),
+                    "business_impact": (
+                        f"Missing {', '.join(missing_flags)} on session cookie '{name}': "
+                        "HttpOnly prevents JavaScript from stealing cookies in XSS attacks. "
+                        "Secure prevents sending cookies over HTTP. "
+                        "SameSite prevents cross-site request forgery. "
+                        "All three should be set on every session cookie."
+                    ),
+                    "location": base_url,
+                    "evidence": f"Set-Cookie: {cookie[:100]}",
+                    "fix_available": False,
+                    "fix_code": None
+                })
+    except Exception:
+        pass
+    return findings
