@@ -1,5 +1,17 @@
 {
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "https://vibe-security.vercel.app" }
+      ]
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/404.html"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"
