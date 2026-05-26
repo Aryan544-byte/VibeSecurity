@@ -5,7 +5,9 @@ import {
   Clock,
   AlertTriangle,
   ChevronRight,
-  Plus
+  Plus,
+  Activity,
+  Github
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
@@ -38,7 +40,7 @@ function getRiskInfo(score: number) {
 }
 
 export default function Dashboard() {
-  const { isPro, scanHistory } = useAuth();
+  const { isPro, isEnterprise, scanHistory } = useAuth();
 
   // --- STATS COMPUTATION ---
   const totalScans = scanHistory.length;
@@ -354,6 +356,57 @@ export default function Dashboard() {
                   <Bar dataKey="value" fill="#00D68F" radius={[0, 4, 4, 0]} barSize={14} />
                 </BarChart>
               </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* CONTINUOUS MONITORING */}
+          <div className="mb-6 rounded-xl border border-border bg-[#111118]/80 p-6 relative overflow-hidden">
+            {!isEnterprise && (
+              <ProLockOverlay
+                featureName="Continuous Monitoring"
+                plan="enterprise"
+                redirectPlan="enterprise"
+              />
+            )}
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-2">
+                  <Github className="h-4 w-4 text-primary" />
+                  GitHub Repository Monitoring
+                </h3>
+                <p className="text-xs text-muted-foreground mt-1">Connect GitHub to scan your full repository for vulnerabilities.</p>
+                <div className="mt-2 flex items-center gap-1.5 rounded-md bg-severity-medium/10 px-2 py-1 w-fit border border-severity-medium/20">
+                  <AlertTriangle className="h-3 w-3 text-severity-medium" />
+                  <span className="text-[10px] text-severity-medium font-semibold uppercase tracking-wider">Note: Only for projects that are open source</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-primary">Active</span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" defaultChecked className="sr-only peer" disabled={!isEnterprise} />
+                  <div className="w-9 h-5 bg-[#1E1E2E] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary"></div>
+                </label>
+              </div>
+            </div>
+            
+            <div className="grid gap-6 md:grid-cols-3">
+              <div className="rounded-lg border border-border/50 bg-background/50 p-4">
+                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Connected Repo</p>
+                <p className="text-sm font-bold text-white flex items-center gap-2">
+                  <Github className="h-4 w-4 text-muted-foreground" /> acme-corp/frontend
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">Last scanned 2h ago</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-background/50 p-4">
+                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Next Automated Scan</p>
+                <p className="text-lg font-bold">in 22h 00m</p>
+                <p className="text-xs text-muted-foreground mt-1">Daily schedule</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-background/50 p-4">
+                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Vulnerabilities Found</p>
+                <p className="text-lg font-bold text-severity-medium">3</p>
+                <p className="text-xs text-muted-foreground mt-1">Needs attention</p>
+              </div>
             </div>
           </div>
 
