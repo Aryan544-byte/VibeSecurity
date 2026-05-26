@@ -95,14 +95,7 @@ export function UserMenu() {
             <button
               onClick={() => {
                 setOpen(false);
-                if (window.location.pathname === "/") {
-                  document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" });
-                } else {
-                  navigate("/");
-                  setTimeout(() => {
-                    document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" });
-                  }, 300);
-                }
+                navigate("/pricing");
               }}
               className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-primary-glow hover:bg-primary/10 transition-colors font-semibold"
             >

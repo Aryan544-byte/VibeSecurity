@@ -169,6 +169,9 @@ const Audit = () => {
           await addScan(data, data.url);
           toast.success("Scan saved to your dashboard");
         }
+        setTimeout(() => {
+          document.getElementById("results-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 100);
       }, 350);
     } catch (e) {
       stopProgressSimulation(false);
@@ -199,6 +202,9 @@ const Audit = () => {
           await addScan(data, `Code Scan — ${new Date().toLocaleString()}`);
           toast.success("Scan saved to your dashboard");
         }
+        setTimeout(() => {
+          document.getElementById("results-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 100);
       }, 350);
     } catch (e) {
       stopProgressSimulation(false);
@@ -378,7 +384,7 @@ const Audit = () => {
         </div>
 
         {/* RESULTS AREA */}
-        <div className="min-h-[400px]">
+        <div id="results-section" className="min-h-[400px]">
           {scanState === "idle" && !result && (
             <div className="flex h-full flex-col items-center justify-center py-20 text-center opacity-60">
               <Shield className="mb-4 h-12 w-12 text-muted-foreground" />
