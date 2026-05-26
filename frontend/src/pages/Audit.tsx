@@ -176,7 +176,12 @@ const Audit = () => {
     } catch (e) {
       stopProgressSimulation(false);
       const msg = e instanceof Error ? e.message : "Scan failed";
-      setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
+      if (msg === "RATE_LIMIT_EXCEEDED") {
+        setError("Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the line!");
+        toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
+      } else {
+        setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
+      }
       setScanState("error");
     }
   };
@@ -209,7 +214,12 @@ const Audit = () => {
     } catch (e) {
       stopProgressSimulation(false);
       const msg = e instanceof Error ? e.message : "Scan failed";
-      setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
+      if (msg === "RATE_LIMIT_EXCEEDED") {
+        setError("Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the line!");
+        toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
+      } else {
+        setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
+      }
       setScanState("error");
     }
   };

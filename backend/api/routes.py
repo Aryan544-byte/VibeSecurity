@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Depends
+from api.limiter import limiter
+from api.auth import get_user_plan
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
 from scanner.url_scanner import run_url_scan
 from scanner.rls_analyzer import analyze_rls_policies
@@ -14,14 +16,27 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
+def get_scan_limit(req: Request) -> str:
+    plan = getattr(req.state, "user_plan", "free")
+    if plan in ["pro", "enterprise"]:
+        return "10000/minute"
+    return "2/minute"
+    
+def get_ai_limit(req: Request) -> str:
+    plan = getattr(req.state, "user_plan", "free")
+    if plan in ["pro", "enterprise"]:
+        return "10000/minute"
+    return "10/minute"
 
-@router.post("/scan/url", response_model=ScanResponse)
-async def scan_url(request: ScanRequest):
+
+@router.post("/scan/url", response_model=ScanResponse, dependencies=[Depends(get_user_plan)])
+@limiter.limit(get_scan_limit)
+async def scan_url(request: Request, payload: ScanRequest):
     """
     Main scan endpoint.
     Accepts a URL and returns full security audit results.
     """
-    url = clean_url(request.url)
+    url = clean_url(payload.url)
 
     if not is_valid_url(url):
         raise HTTPException(
@@ -65,8 +80,9 @@ async def health_check():
 
 
 
-@router.post("/scan/code")
-async def scan_code(request: CodeScanRequest):
+@router.post("/scan/code", dependencies=[Depends(get_user_plan)])
+@limiter.limit(get_scan_limit)
+async def scan_code(request: Request, payload: CodeScanRequest):
     """
     Code and schema paste analyzer.
     Accepts multiple code inputs and returns security findings.
@@ -75,24 +91,24 @@ async def scan_code(request: CodeScanRequest):
     start_time = time.monotonic()
     all_findings = []
 
-    if request.rls_sql:
-        findings = analyze_rls_policies(request.rls_sql)
+    if payload.rls_sql:
+        findings = analyze_rls_policies(payload.rls_sql)
         all_findings.extend(findings)
 
-    if request.firebase_rules:
-        findings = analyze_firebase_rules(request.firebase_rules)
+    if payload.firebase_rules:
+        findings = analyze_firebase_rules(payload.firebase_rules)
         all_findings.extend(findings)
 
-    if request.schema_sql:
-        findings = analyze_schema(request.schema_sql)
+    if payload.schema_sql:
+        findings = analyze_schema(payload.schema_sql)
         all_findings.extend(findings)
 
-    if request.api_route_code:
-        findings = analyze_api_route(request.api_route_code)
+    if payload.api_route_code:
+        findings = analyze_api_route(payload.api_route_code)
         all_findings.extend(findings)
 
-    if request.env_var_names:
-        findings = analyze_env_names(request.env_var_names)
+    if payload.env_var_names:
+        findings = analyze_env_names(payload.env_var_names)
         all_findings.extend(findings)
 
     risk_score = _calculate_score(all_findings)
@@ -144,14 +160,15 @@ def _risk_level(score):
 
    
 
-@router.post("/scan/ai-enhance")
-async def ai_enhance_findings(request: dict):
+@router.post("/scan/ai-enhance", dependencies=[Depends(get_user_plan)])
+@limiter.limit(get_ai_limit)
+async def ai_enhance_findings(request: Request, payload: dict):
     """
     Take existing findings and enhance them with AI analysis.
     Pro tier feature — adds fix code and deeper reasoning.
     """
-    findings = request.get("findings", [])
-    code_context = request.get("code_context", "")
+    findings = payload.get("findings", [])
+    code_context = payload.get("code_context", "")
 
     if not findings:
         raise HTTPException(status_code=400, detail="No findings provided")
@@ -196,14 +213,15 @@ async def ai_status():
         "status": "ready" if available else "offline (Missing API Key)"
     }
 
-@router.post("/scan/full")
-async def full_scan(request: ScanRequest):
+@router.post("/scan/full", dependencies=[Depends(get_user_plan)])
+@limiter.limit(get_scan_limit)
+async def full_scan(request: Request, payload: ScanRequest):
     """
     Complete scan — URL scan + automatic AI enhancement.
     One call, full results.
     """
     # Step 1 — run URL scan
-    url_result = await run_url_scan(request.url)
+    url_result = await run_url_scan(payload.url)
 
     if url_result.get("status") == "failed":
         raise HTTPException(status_code=400, detail=url_result.get("error"))

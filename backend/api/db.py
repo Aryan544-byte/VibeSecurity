@@ -1,6 +1,7 @@
 import os
 import httpx
 from fastapi import APIRouter, Request, HTTPException
+from api.limiter import limiter
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -8,6 +9,7 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 @router.api_route("/db/{table}", methods=["GET", "POST", "DELETE", "PATCH", "PUT"])
+@limiter.limit("60/minute")
 async def supabase_proxy(table: str, request: Request):
     """
     Secure proxy for Supabase queries.
