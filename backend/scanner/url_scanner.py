@@ -133,7 +133,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
 
     # ── Step 7: Active Network Probing ────────────────────────────────────────
     logger.info("Step 7/8 — Running active network probes (Source Maps, CORS, GraphQL, Paths)")
-    endpoints_to_test = [ep["path"] for ep in endpoint_data.get("api_routes", [])]
+    endpoints_to_test = endpoint_data.get("api_routes", [])
     active_findings = await run_active_probes(url, bundle_urls, endpoints_to_test)
     for f in active_findings:
         all_findings.append(_format_finding(
