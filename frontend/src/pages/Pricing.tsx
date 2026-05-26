@@ -279,7 +279,7 @@ export default function Pricing() {
           onClick={() => navigate("/audit")}
           className="inline-flex items-center gap-2 px-6 py-3 rounded-md bg-[#00D68F] text-[#060A0E] font-bold transition-transform hover:scale-105"
         >
-          <Shield className="w-4 h-4" />
+          <img src="/logo.png" alt="" className="w-5 h-5 rounded-sm" />
           Run Your First Scan
         </button>
       </div>

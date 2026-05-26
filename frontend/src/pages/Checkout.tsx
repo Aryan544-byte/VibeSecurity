@@ -109,8 +109,8 @@ export default function Checkout() {
         <div className="rounded-3xl border border-border bg-gradient-card p-8 backdrop-blur-md shadow-2xl">
           {/* Header */}
           <div className="mb-6 flex flex-col items-center gap-3 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-primary shadow-glow animate-float">
-              <Shield className="h-7 w-7 text-primary-foreground" strokeWidth={2.2} />
+            <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl shadow-glow animate-float">
+              <img src="/logo.png" alt="Logo" className="h-full w-full object-cover" />
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-widest text-primary-glow">

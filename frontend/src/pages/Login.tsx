@@ -87,8 +87,8 @@ export default function Login() {
           
           {/* Header */}
           <div className="mb-8 flex flex-col items-center text-center">
-            <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-xl bg-[#00D68F]/10 text-[#00D68F]">
-              <Shield className="h-6 w-6" />
+            <div className="mb-6 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl shadow-sm">
+              <img src="/logo.png" alt="Logo" className="h-full w-full object-cover" />
             </div>
             
             <h1 className="text-3xl font-extrabold tracking-tight text-white">

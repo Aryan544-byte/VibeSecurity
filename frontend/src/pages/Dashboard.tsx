@@ -140,8 +140,8 @@ export default function Dashboard() {
       <div className="min-h-screen bg-[#060A0E] text-foreground flex flex-col font-sans">
         <NavBar />
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fade-in-up">
-          <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-primary shadow-glow">
-            <Shield className="h-8 w-8 text-primary-foreground" />
+          <div className="mb-6 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl shadow-glow">
+            <img src="/logo.png" alt="Logo" className="h-full w-full object-cover" />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white mb-2">
             Advanced Dashboard
