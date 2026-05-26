@@ -21,10 +21,19 @@ app = FastAPI(
     version="0.1.0",
 )
 
+import os
+
+ALLOWED_ORIGINS = [
+    os.getenv("FRONTEND_URL", "http://localhost:5173"),
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "https://vibe-security.vercel.app"
+]
+
 # CORS — allow frontend to talk to backend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -34,6 +43,8 @@ app.add_middleware(
 app.include_router(router, prefix="/api/v1")
 app.include_router(payments_router, prefix="/api/v1")
 app.include_router(reports_router, prefix="/api/v1")
+from api.db import router as db_router
+app.include_router(db_router, prefix="/api/v1")
 
 
 @app.get("/")

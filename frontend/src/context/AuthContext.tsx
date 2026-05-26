@@ -8,6 +8,7 @@ import {
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase, type Profile } from "@/lib/supabase";
 import type { SavedScan, ScanResult, UserPlan } from "@/lib/types";
+import { API_BASE } from "@/lib/api";
 
 // ─── Context Shape ────────────────────────────────────────────────────────────
 
@@ -49,49 +50,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isPro = plan === "pro" || plan === "enterprise";
   const isEnterprise = plan === "enterprise";
 
-  // ── Fetch profile from Supabase ──────────────────────────────────────────
+  // ── Fetch profile from Supabase via Backend API ──────────────────────────────────────────
   const fetchProfile = useCallback(async (uid: string) => {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", uid)
-      .maybeSingle();
-    if (error) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) return;
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/db/profiles?id=eq.${uid}&select=*`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.pgrst.object+json"
+        }
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setProfile(data as Profile | null);
+    } catch (error: any) {
       console.error("Error fetching profile:", error.message);
       setProfile(null);
-    } else {
-      setProfile(data as Profile | null);
     }
   }, []);
 
-  // ── Fetch scan history ───────────────────────────────────────────────────
+  // ── Fetch scan history via Backend API ───────────────────────────────────────────────────
   const fetchHistory = useCallback(async (uid: string, userPlan: UserPlan) => {
     if (userPlan === "free") {
       setScanHistory([]);
       return;
     }
-    const query = supabase
-      .from("scan_history")
-      .select("*")
-      .eq("user_id", uid)
-      .order("created_at", { ascending: false });
 
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) return;
+
+    let url = `${API_BASE}/api/v1/db/scan_history?user_id=eq.${uid}&select=*&order=created_at.desc`;
     if (userPlan === "pro") {
-      query.limit(MAX_PRO_SCANS);
+      url += `&limit=${MAX_PRO_SCANS}`;
     }
 
-    const { data, error } = await query;
-    if (error) {
-      console.error("Error fetching scan history:", error.message);
-    } else {
+    try {
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
       setScanHistory(
-        (data ?? []).map((row) => ({
+        (data ?? []).map((row: any) => ({
           id: row.id,
           scan_name: row.scan_name,
           scan_result: row.scan_result as ScanResult,
           created_at: row.created_at,
         }))
       );
+    } catch (error: any) {
+      console.error("Error fetching scan history:", error.message);
     }
   }, []);
 
@@ -169,44 +179,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await supabase.auth.signOut();
   };
 
-  // ── Scan history actions ─────────────────────────────────────────────────
+  // ── Scan history actions via Backend API ─────────────────────────────────────────────────
   const addScan = async (result: ScanResult, name?: string) => {
     if (!user || !isPro) return;
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) return;
 
     // For Pro: enforce max 10 by deleting the oldest first
     if (plan === "pro" && scanHistory.length >= MAX_PRO_SCANS) {
       const oldest = scanHistory[scanHistory.length - 1];
-      await supabase.from("scan_history").delete().eq("id", oldest.id);
+      await fetch(`${API_BASE}/api/v1/db/scan_history?id=eq.${oldest.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
     }
 
-    const { data, error } = await supabase
-      .from("scan_history")
-      .insert({
-        user_id: user.id,
-        scan_result: result as unknown as Record<string, unknown>,
-        scan_name: name ?? result.url ?? `Scan ${new Date().toLocaleString()}`,
-      })
-      .select()
-      .single();
+    const payload = {
+      user_id: user.id,
+      scan_result: result as unknown as Record<string, unknown>,
+      scan_name: name ?? result.url ?? `Scan ${new Date().toLocaleString()}`,
+    };
 
-    if (error) {
-      console.error("Failed to save scan:", error.message);
-    } else if (data) {
-      setScanHistory((prev) => [
-        {
-          id: data.id,
-          scan_name: data.scan_name,
-          scan_result: data.scan_result as ScanResult,
-          created_at: data.created_at,
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/db/scan_history`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Prefer: "return=representation"
         },
-        ...prev.slice(0, plan === "pro" ? MAX_PRO_SCANS - 1 : undefined),
-      ]);
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const dataArr = await res.json();
+      const data = dataArr[0];
+      if (data) {
+        setScanHistory((prev) => [
+          {
+            id: data.id,
+            scan_name: data.scan_name,
+            scan_result: data.scan_result as ScanResult,
+            created_at: data.created_at,
+          },
+          ...prev.slice(0, plan === "pro" ? MAX_PRO_SCANS - 1 : undefined),
+        ]);
+      }
+    } catch (error: any) {
+      console.error("Failed to save scan:", error.message);
     }
   };
 
   const clearHistory = async () => {
     if (!user) return;
-    await supabase.from("scan_history").delete().eq("user_id", user.id);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) return;
+
+    await fetch(`${API_BASE}/api/v1/db/scan_history?user_id=eq.${user.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+    });
     setScanHistory([]);
   };
 
