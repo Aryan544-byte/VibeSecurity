@@ -35,7 +35,8 @@ async def supabase_proxy(table: str, request: Request):
         "Authorization": auth_header,
         "apikey": supabase_anon,
         "Content-Type": request.headers.get("Content-Type", "application/json"),
-        "Prefer": request.headers.get("Prefer", "")
+        "Prefer": request.headers.get("Prefer", ""),
+        "Accept": request.headers.get("Accept", "application/json")
     }
     
     body = None
