@@ -178,6 +178,9 @@ SECRET_PATTERNS = [
 
 
 def scan_for_secrets(content: str, source_file: str = "bundle") -> List[Dict[str, Any]]:
+    import base64
+    import json
+    
     findings = []
     seen = set()
 
@@ -186,6 +189,20 @@ def scan_for_secrets(content: str, source_file: str = "bundle") -> List[Dict[str
             matches = re.finditer(pattern_def["pattern"], content)
             for match in matches:
                 matched_text = match.group(0)
+                
+                # Differentiate Supabase anon vs service_role keys
+                if pattern_def["id"] == "supabase_service_key":
+                    parts = matched_text.split('.')
+                    if len(parts) == 3:
+                        try:
+                            payload_b64 = parts[1]
+                            payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
+                            payload_json = json.loads(base64.urlsafe_b64decode(payload_b64).decode('utf-8'))
+                            if payload_json.get("role") == "anon":
+                                continue  # anon keys are safe to expose
+                        except Exception:
+                            pass
+
                 # Deduplicate — same pattern + same first 8 chars
                 dedup_key = f"{pattern_def['id']}:{matched_text[:8]}"
                 if dedup_key in seen:
