@@ -11,9 +11,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from api.routes import router
 from api.payments import router as payments_router
 from api.reports import router as reports_router
-from api.limiter import limiter
-from slowapi.errors import RateLimitExceeded
-from slowapi import _rate_limit_exceeded_handler
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -23,9 +20,6 @@ app = FastAPI(
     description="Security audit tool for vibe-coded apps",
     version="0.1.0",
 )
-
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 import os
 

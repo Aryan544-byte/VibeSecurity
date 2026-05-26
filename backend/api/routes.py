@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Request, Depends
-from api.limiter import limiter
+from api.limiter import rate_limit_scan
 from api.auth import get_user_plan
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
 from scanner.url_scanner import run_url_scan
@@ -29,8 +29,7 @@ def get_ai_limit(req: Request) -> str:
     return "10/minute"
 
 
-@router.post("/scan/url", response_model=ScanResponse, dependencies=[Depends(get_user_plan)])
-@limiter.limit(get_scan_limit)
+@router.post("/scan/url", response_model=ScanResponse, dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def scan_url(request: Request, payload: ScanRequest):
     """
     Main scan endpoint.
@@ -80,8 +79,7 @@ async def health_check():
 
 
 
-@router.post("/scan/code", dependencies=[Depends(get_user_plan)])
-@limiter.limit(get_scan_limit)
+@router.post("/scan/code", dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def scan_code(request: Request, payload: CodeScanRequest):
     """
     Code and schema paste analyzer.
@@ -160,8 +158,7 @@ def _risk_level(score):
 
    
 
-@router.post("/scan/ai-enhance", dependencies=[Depends(get_user_plan)])
-@limiter.limit(get_ai_limit)
+@router.post("/scan/ai-enhance", dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def ai_enhance_findings(request: Request, payload: dict):
     """
     Take existing findings and enhance them with AI analysis.
@@ -213,8 +210,7 @@ async def ai_status():
         "status": "ready" if available else "offline (Missing API Key)"
     }
 
-@router.post("/scan/full", dependencies=[Depends(get_user_plan)])
-@limiter.limit(get_scan_limit)
+@router.post("/scan/full", dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def full_scan(request: Request, payload: ScanRequest):
     """
     Complete scan — URL scan + automatic AI enhancement.
