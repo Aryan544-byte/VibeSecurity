@@ -27,8 +27,8 @@ ALLOWED_ORIGINS = [
     os.getenv("FRONTEND_URL", "http://localhost:5173"),
     "http://localhost:3000",
     "http://localhost:5173",
-    "https://vibe-security.vercel.app"
-    "https://vibesecurity.live"
+    "https://vibe-security.vercel.app",
+    "https://vibesecurity.live",
     "https://www.vibesecurity.live"
 ]
 
