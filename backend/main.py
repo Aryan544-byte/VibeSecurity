@@ -28,6 +28,7 @@ ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:5173",
     "https://vibe-security.vercel.app"
+    "https://vibesecurity.live"
 ]
 
 # CORS — allow frontend to talk to backend

@@ -49,7 +49,7 @@
     --input: 240 28% 15%;
     --ring: 252 96% 68%;
 
-    --radius: 0.875rem;
+    --radius: 0rem;
 
     /* Gradients */
     --gradient-primary: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary-glow)) 100%);
@@ -170,4 +170,46 @@
     hsl(var(--card)) 100%);
   background-size: 1000px 100%;
   animation: shimmer 2s infinite linear;
+}
+
+/* ── Sharp corners override ─────────────────────────────────────────────────── */
+/* Force all rounded corners to 0 across the entire site.                      */
+/* Only functional circular elements are exempted.                              */
+
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+}
+
+/* Exempt: scrollbar thumbs (need to stay pill-shaped) */
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  border-radius: 999px !important;
+}
+
+/* Exempt: loading spinners */
+.animate-spin {
+  border-radius: 9999px !important;
+}
+
+/* Exempt: switch / toggle knobs (Radix + custom) */
+[data-radix-switch-thumb],
+[role="switch"] > span {
+  border-radius: 9999px !important;
+}
+
+/* Exempt: slider track & thumb */
+[role="slider"] {
+  border-radius: 9999px !important;
+}
+[data-radix-slider-track],
+[data-radix-slider-range],
+[data-radix-slider-thumb] {
+  border-radius: 9999px !important;
+}
+
+/* Exempt: radio button indicators */
+[role="radio"],
+[role="radio"] > span {
+  border-radius: 9999px !important;
 }
