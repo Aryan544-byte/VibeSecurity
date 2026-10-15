@@ -14,11 +14,22 @@ jobs:
     steps:
       - name: Checkout Repository Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Set up Node.js for Real-Time Broadcast
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Real-Time WebSocket dependencies
+        run: |
+          npm install @supabase/supabase-js --no-save
 
       - name: Run VibeSecurity CI/CD Scanner
         run: |
