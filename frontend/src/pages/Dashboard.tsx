@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
   Shield,
@@ -219,6 +219,33 @@ export default function Dashboard() {
     { id: "INC-6102", threat: "CWE-798: Exposed Live OpenAI API Key in src/lib/ai.ts", repo: "Aryan544-byte/VibeSecurity", branch: "quickfix", committer: "bot-sync", time: "Yesterday", cwe: "CWE-798" },
   ]);
 
+  // Floating Top-Middle Push Alert State (EasyUI alert format)
+  interface PushNotification {
+    id: string;
+    tone: "success" | "danger";
+    committer: string;
+    repo: string;
+    branch: string;
+    title: string;
+    description: string;
+    threat?: string;
+  }
+  const [pushNotification, setPushNotification] = useState<PushNotification | null>(null);
+  const pushNotificationTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const triggerPushAlert = (notif: PushNotification) => {
+    if (pushNotificationTimerRef.current) {
+      clearTimeout(pushNotificationTimerRef.current);
+    }
+    setPushNotification(notif);
+    if (notif.tone === "danger") {
+      playCyberAlertSound();
+    }
+    pushNotificationTimerRef.current = setTimeout(() => {
+      setPushNotification(null);
+    }, 7000);
+  };
+
   // Real-Time Active Intrusion Alert (High visibility banner at top!)
   const [activeIntrusionAlert, setActiveIntrusionAlert] = useState<{
     id: string;
@@ -291,6 +318,19 @@ export default function Dashboard() {
     toast.success(`Connected repository updated to ${clean}`);
   };
 
+  const simulateSafePush = () => {
+    const commitCount = Math.floor(1 + Math.random() * 3);
+    triggerPushAlert({
+      id: `PUSH-${Date.now().toString(36).toUpperCase()}`,
+      tone: "success",
+      committer: "Aryan544-byte",
+      repo: lockedRepo,
+      branch: "main",
+      title: "Clean Code Push Verified (0 Vulnerabilities)",
+      description: `pushed ${commitCount} commit${commitCount > 1 ? "s" : ""} to main. All 30+ AST security heuristics passed. Push accepted into repository! ✅`,
+    });
+  };
+
   const simulateIntrusionAttack = () => {
     playCyberAlertSound();
 
@@ -323,6 +363,18 @@ export default function Dashboard() {
       threat: picked.threat,
       committer: picked.committer,
       timestamp: "Just now"
+    });
+
+    // Also trigger Top-Middle EasyUI Red Alert
+    triggerPushAlert({
+      id: incId,
+      tone: "danger",
+      committer: picked.committer,
+      repo: lockedRepo,
+      branch: newIncident.branch,
+      title: "🚨 Push Aborted — Malicious Intrusion Intercepted!",
+      threat: picked.threat,
+      description: `attempted to push malicious/backdoor code into ${lockedRepo}. VibeGuard Shield rejected the push at the gate!`,
     });
 
     toast.error(`🚨 INTRUSION INTERCEPTED: ${picked.cwe} blocked on ${lockedRepo}!`, {
@@ -559,6 +611,70 @@ export default function Dashboard() {
     <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans">
       <NavBar />
       
+      {/* FLOATING TOP-MIDDLE GITHUB PUSH ALERT (easyui/alert format) */}
+      <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-[94vw] max-w-lg pointer-events-none">
+        <AnimatePresence>
+          {pushNotification && (
+            <motion.div
+              key={pushNotification.id}
+              initial={{ opacity: 0, y: -45, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -25, scale: 0.94 }}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-auto shadow-2xl rounded-[24px]"
+            >
+              <Alert
+                tone={pushNotification.tone}
+                dismissible
+                onDismiss={() => setPushNotification(null)}
+                className={cn(
+                  "backdrop-blur-2xl border-2 transition-all p-4.5 sm:p-5",
+                  pushNotification.tone === "success"
+                    ? "bg-[#061811]/95 border-emerald-500/50 shadow-[0_10px_40px_rgba(16,185,129,0.3)] text-emerald-100"
+                    : "bg-[#1E080C]/95 border-red-500/60 shadow-[0_10px_45px_rgba(239,68,68,0.4)] text-red-100"
+                )}
+              >
+                <div className="min-w-0 pr-1">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <span className={cn(
+                      "text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full border",
+                      pushNotification.tone === "success"
+                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                        : "bg-red-500/20 text-red-300 border-red-500/40 animate-pulse"
+                    )}>
+                      {pushNotification.tone === "success" ? "GitHub Push Safe" : "Push Aborted & Blocked"}
+                    </span>
+                    <span className="text-[11px] font-mono opacity-70">
+                      {pushNotification.repo} ({pushNotification.branch})
+                    </span>
+                  </div>
+
+                  <AlertTitle className={cn(
+                    "text-sm font-bold",
+                    pushNotification.tone === "success" ? "text-emerald-300" : "text-red-300"
+                  )}>
+                    {pushNotification.title}
+                  </AlertTitle>
+
+                  <AlertDescription className={cn(
+                    "text-xs mt-1 leading-relaxed",
+                    pushNotification.tone === "success" ? "text-emerald-200/90" : "text-red-200/90"
+                  )}>
+                    <span className="font-semibold underline decoration-white/20">{pushNotification.committer}</span>{" "}
+                    {pushNotification.description}
+                    {pushNotification.threat && (
+                      <span className="block mt-2 font-mono font-medium text-[11px] p-2 rounded-xl bg-black/50 border border-red-500/30 text-amber-300">
+                        ⚠️ Threat Payload: {pushNotification.threat}
+                      </span>
+                    )}
+                  </AlertDescription>
+                </div>
+              </Alert>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
       <div className="container mx-auto px-6 py-12 relative">
         <div className="transition-all duration-300">
           
@@ -981,11 +1097,20 @@ export default function Dashboard() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
+                  onClick={simulateSafePush}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold transition-all shadow-[0_0_20px_rgba(16,185,129,0.15)] cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>⚡ Test Safe Push (Green Alert)</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={simulateIntrusionAttack}
                   className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-bold transition-all shadow-[0_0_20px_rgba(239,68,68,0.2)] cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5 text-red-400" />
-                  <span>⚡ Simulate Malicious Push (Test Shield Alert)</span>
+                  <span>🚨 Test Malicious Push (Red Alert)</span>
                 </button>
 
                 <button
