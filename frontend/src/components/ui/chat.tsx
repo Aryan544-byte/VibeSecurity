@@ -523,11 +523,60 @@ export const ChatMessages: React.FC<ChatMessagesProps> = ({
   emptyPlaceholder,
 }) => {
   const { messages, isGenerating } = useChat();
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const isAutoScrollEnabled = useRef(false);
+  const prevCountRef = useRef(messages.length);
+
+  // Monitor user scroll within the message container
+  const handleScroll = () => {
+    if (!containerRef.current) return;
+    const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
+    // If the user has scrolled up by more than 50px, disable auto-scroll
+    // If user is within 50px of bottom, re-enable auto-scroll
+    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+    isAutoScrollEnabled.current = distanceFromBottom <= 50;
+  };
 
   useEffect(() => {
-    if (typeof bottomRef.current?.scrollIntoView === 'function') {
-      bottomRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (!containerRef.current) return;
+
+    // 1. Initial load or category switch (1 or 0 messages): DO NOT scroll down!
+    if (messages.length <= 1) {
+      containerRef.current.scrollTop = 0;
+      isAutoScrollEnabled.current = false;
+      prevCountRef.current = messages.length;
+      return;
+    }
+
+    // 2. A new message was appended
+    if (messages.length > prevCountRef.current) {
+      const lastMsg = messages[messages.length - 1];
+      prevCountRef.current = messages.length;
+
+      // If user typed and sent a message, auto-scroll to the bottom of the container
+      if (lastMsg.role === 'user') {
+        isAutoScrollEnabled.current = true;
+        containerRef.current.scrollTo({
+          top: containerRef.current.scrollHeight,
+          behavior: 'smooth',
+        });
+        return;
+      }
+
+      // If assistant message arrived, only scroll if user was already at the bottom
+      if (isAutoScrollEnabled.current) {
+        containerRef.current.scrollTo({
+          top: containerRef.current.scrollHeight,
+          behavior: 'smooth',
+        });
+      }
+      return;
+    }
+
+    // 3. Streaming / in-place progress update (same message count, but updated content/percent)
+    // Only auto-scroll if user hasn't scrolled up!
+    if (isGenerating && isAutoScrollEnabled.current) {
+      containerRef.current.scrollTop = containerRef.current.scrollHeight;
     }
   }, [messages, isGenerating]);
 
@@ -550,11 +599,14 @@ export const ChatMessages: React.FC<ChatMessagesProps> = ({
   }
 
   return (
-    <div className={cn('flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3 sm:space-y-4', className)}>
+    <div
+      ref={containerRef}
+      onScroll={handleScroll}
+      className={cn('flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3 sm:space-y-4', className)}
+    >
       {messages.map((msg) => (
         <ChatMessage key={msg.id} message={msg} />
       ))}
-      <div ref={bottomRef} />
     </div>
   );
 };

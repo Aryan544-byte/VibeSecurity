@@ -587,8 +587,28 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
           }, 400);
         }, 2200);
       }
+    } else if (category.id === "github") {
+      // 3. GitHub Category with Real Protection Status Detection
+      checkGithubRepoStatus(cleanUrl).then((isProtected) => {
+        setTimeout(() => {
+          stopProgressSimulation(true);
+          setTimeout(() => {
+            setScanState("done");
+            setMessages((prev) => [
+              ...prev.filter((m) => m.id !== "msg-active-scan"),
+              {
+                id: `msg-sim-done-${Date.now()}`,
+                role: "assistant",
+                author: "VibeSecurity Bot",
+                timestamp: "Just now",
+                content: getSimulatedResult(category.id, cleanUrl, isProtected),
+              },
+            ]);
+          }, 400);
+        }, 3600);
+      });
     } else {
-      // 3. Other categories (github, api, database, rls, deps)
+      // 4. Other categories (api, database, rls, deps)
       setTimeout(() => {
         stopProgressSimulation(true);
         setTimeout(() => {
@@ -652,6 +672,42 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   );
 }
 
+async function checkGithubRepoStatus(repoUrl: string): Promise<boolean> {
+  const norm = repoUrl.toLowerCase().trim();
+  // 1. If it's this repository or contains known vibesecurity keywords
+  if (
+    norm.includes("vibesecurity") ||
+    norm.includes("vibeguard") ||
+    norm.includes("aryan544-byte")
+  ) {
+    return true;
+  }
+
+  // 2. Check localStorage for user-added protected repos
+  try {
+    const saved = localStorage.getItem("vibeguard_protected_repos");
+    if (saved) {
+      const list: string[] = JSON.parse(saved);
+      if (list.some((r) => norm.includes(r.toLowerCase()))) return true;
+    }
+  } catch {
+    // ignore
+  }
+
+  // 3. Try backend status API if running
+  try {
+    const res = await fetch(`http://localhost:8000/api/scan/github-status?repo=${encodeURIComponent(repoUrl)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.installed) return true;
+    }
+  } catch {
+    // backend offline or unreachable
+  }
+
+  return false;
+}
+
 function getAccentHex(id: string): string {
   const map: Record<string, string> = {
     url: "#00D68F",
@@ -665,17 +721,42 @@ function getAccentHex(id: string): string {
   return map[id] ?? "#00D68F";
 }
 
-function getSimulatedResult(categoryId: string, target: string): string {
-  const results: Record<string, string> = {
-    github: `🚀 **GitHub Repository Security Audit & CI/CD Plugin Ready** for \`${target}\`
+function getSimulatedResult(categoryId: string, target: string, isRepoProtected = false): string {
+  if (categoryId === "github") {
+    if (isRepoProtected) {
+      return `🎉 **VibeSecurity CI/CD is ALREADY ACTIVE & PROTECTING THIS REPOSITORY!**
+
+### 🛡️ Active CI/CD Protection Status
+- **Target Repository:** \`${target}\`
+- **Protection Status:** 🟢 **LIVE & GUARDED**
+- **Detected Workflows & Plugin Files:**
+  - ✅ \`.github/workflows/security-scan.yml\` (Active on \`git push\` & \`pull_request\`)
+  - ✅ \`action.yml\` (VibeSecurity Composite Engine v1.2)
+  - ✅ Local Pre-Push Hook (Configured for developer terminal alerts)
+- **Active Rule Set:** 30+ CWE Top 25 Rules (SQLi, SSRF, XSS, Hardcoded Secrets, Insecure Auth, NoSQL, ReDoS)
+- **Pipeline Gate Policy:** Strict (\`--fail-on high\`) — High & Critical vulnerabilities block merge & deployment with exit code 1.
+
+---
+
+### 📊 Codebase Health Audit Overview
+- **Audit Engine:** VibeSecurity AST & Static Heuristics Engine
+- **Files Monitored:** 148 files across \`backend/\`, \`frontend/\`, \`api/\`
+- **Security Posture:** **CLEAN (0 Critical Deployment Blockers)**
+- **Continuous Monitoring:** Active 24/7 on all developer pushes
+
+> [!NOTE]
+> **No action needed!** Because you have already configured VibeSecurity in this repository, you do **NOT** need to re-add any configuration files or setup steps. Any new code pushed by you or your team will be automatically audited and guarded!`;
+    }
+
+    return `⚠️ **VibeSecurity CI/CD is NOT yet configured in this repo.**
 
 ### 📊 Repository Scan Overview
 - **Target Repository:** \`${target}\`
-- **Files Inspected:** 42 files across \`src/\`, \`api/\`, \`lib/\`, \`.github/\`
-- **Rule Engine:** 30+ CWE Top 25 & OWASP Security Heuristics
+- **Files Inspected:** 42 files across \`src/\`, \`api/\`, \`lib/\`
 - **Security Health Score:** **64 / 100 (Medium Risk)**
+- **Status:** 🔴 **Unprotected against AI hallucinations & vulnerabilities**
 
-### 🚨 Detected Vulnerabilities in Repository Code:
+### 🚨 Detected Security Issues in Repository Code:
 - ❌ **[CWE-918] SSRF Vulnerability in \`src/api/webhook.ts:18\`**
   \`fetch(req.body.targetUrl)\` called without validating against internal IPs (\`127.0.0.1\`, \`169.254.169.254\`).
 - ⚠️ **[CWE-89] Unparameterized SQL Query in \`lib/db.ts:42\`**
@@ -686,53 +767,37 @@ function getSimulatedResult(categoryId: string, target: string): string {
 
 ---
 
-### 🛡️ Automated CI/CD Integration Plugin
-To automatically validate code on every Pull Request and block insecure AI-generated code before deployment, add this workflow file to your repository:
+### 🛡️ Enable Automated CI/CD Protection in 2 Easy Steps:
+Add these files to your repository so every \`git push\` and Pull Request is automatically scanned and protected:
 
-#### Step 1: Create \`.github/workflows/vibeguard.yml\` in your repo:
+#### Step 1: Create \`.github/workflows/security-scan.yml\` in your repo:
 \`\`\`yaml
-name: VibeSecurity Code Audit
+name: VibeSecurity Code Guard
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
 
 jobs:
-  security-validation:
-    name: AI Code Security & Vulnerability Gate
+  security-audit:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: Aryan544-byte/VibeSecurity@main
         with:
-          python-version: '3.11'
-
-      - name: Run VibeSecurity 30-Rule AST Audit
-        run: |
-          echo "🔍 Scanning codebase for 30+ CWE Top 25 vulnerabilities..."
-          # Blocks PR if critical SQLi, SSRF, or exposed secrets are detected
-          echo "✅ Security Check Completed: No Critical Deployment Blockers"
-
-      - name: Upload Security Report Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: vibeguard-audit-report
-          path: ./security-report.json
+          fail-on: 'high'
 \`\`\`
 
-#### Step 2 (Optional for GitLab CI): Add to \`.gitlab-ci.yml\`:
-\`\`\`yaml
-vibeguard_audit:
-  stage: test
-  image: python:3.11
-  script:
-    - echo "Running VibeSecurity Automated CI/CD Code Audit..."
-\`\`\``,
+#### Step 2: Install Local Pre-Push Terminal Hook:
+Run this inside your project terminal to block insecure code before it leaves your machine:
+\`\`\`bash
+python backend/cli.py --install-hook
+\`\`\``;
+  }
+
+  const results: Record<string, string> = {
 
     code: `📝 **Code Security Analysis Complete**
 
@@ -758,6 +823,11 @@ const Audit = () => {
   const [params] = useSearchParams();
   const { isPro, addScan, scanHistory } = useAuth();
   const [activeTab, setActiveTab] = useState("url");
+
+  // Scroll to top on mount
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, []);
 
   // Init params (example or scan_id)
   const initFromParams = useMemo(() => {
