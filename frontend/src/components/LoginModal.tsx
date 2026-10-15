@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Login, LoginFormData } from '@/components/ui/login';
 import { useAuth } from '@/context/AuthContext';
@@ -49,26 +50,27 @@ export function LoginModal({ isOpen, onClose, defaultMode = 'signin' }: LoginMod
     }
   };
 
-  return (
+  const modal = (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        // Portal renders directly into document.body — never clipped by header or any parent
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 overflow-y-auto">
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/75 backdrop-blur-md cursor-pointer"
+            className="fixed inset-0 bg-black/80 backdrop-blur-md cursor-pointer"
           />
 
           {/* Modal Container */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ type: 'spring', stiffness: 350, damping: 28 }}
-            className="relative z-10 w-full max-w-md"
+            className="relative z-10 w-full max-w-md my-8"
           >
             <Login
               defaultMode={defaultMode}
@@ -86,4 +88,7 @@ export function LoginModal({ isOpen, onClose, defaultMode = 'signin' }: LoginMod
       )}
     </AnimatePresence>
   );
+
+  // Render into document.body via portal so z-index is never constrained
+  return createPortal(modal, document.body);
 }
