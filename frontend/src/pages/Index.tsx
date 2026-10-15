@@ -144,13 +144,19 @@ const Index = () => {
             >
               Start Your First Scan →
             </NeonEdgeButton>
-            <a
-              href="#how-it-works"
-              className="flex h-12 items-center justify-center rounded-full border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all duration-300 hover:border-[#00D68F]/40 hover:text-white hover:bg-[#111118]/90 hover:scale-105 active:scale-95"
+            <Link
+              to="/dashboard"
+              className="flex h-12 items-center justify-center rounded-full border border-white/15 bg-[#111118]/80 px-8 text-sm font-semibold text-white backdrop-blur-sm transition-all duration-300 hover:border-[#00D68F]/50 hover:text-[#00D68F] hover:bg-[#111118]/90 hover:scale-105 active:scale-95 shadow-lg"
             >
-              See How It Works
-            </a>
+              Log In / Dashboard →
+            </Link>
           </div>
+          <p className="mt-4 text-xs text-[#8B8BA7]">
+            Already have an account?{" "}
+            <Link to="/login" className="text-[#00D68F] hover:underline font-semibold">
+              Log in here
+            </Link>
+          </p>
         </div>
 
         {/* Scroll indicator */}

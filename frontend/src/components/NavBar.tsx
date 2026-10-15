@@ -43,31 +43,27 @@ export function NavBar() {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-3">
-          {!loading && (
+        <div className="flex items-center gap-2 sm:gap-3">
+          {user ? (
+            <UserMenu />
+          ) : (
             <>
-              {user ? (
-                <UserMenu />
-              ) : (
-                <>
-                  <button
-                    id="nav-login-btn"
-                    type="button"
-                    onClick={() => setLoginModalOpen(true)}
-                    className="rounded-full px-4 py-2 text-sm font-medium text-[#8B8BA7] hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-                  >
-                    Sign In
-                  </button>
-                  <NeonEdgeButton
-                    as={Link}
-                    to="/audit"
-                    size="sm"
-                    neonColor="emerald"
-                  >
-                    Start Scan
-                  </NeonEdgeButton>
-                </>
-              )}
+              <button
+                id="nav-login-btn"
+                type="button"
+                onClick={() => setLoginModalOpen(true)}
+                className="rounded-full px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold text-white bg-white/5 hover:bg-white/10 hover:text-white transition-all cursor-pointer border border-white/15 shadow-sm"
+              >
+                Log In
+              </button>
+              <NeonEdgeButton
+                as={Link}
+                to="/audit"
+                size="sm"
+                neonColor="emerald"
+              >
+                Start Scan
+              </NeonEdgeButton>
             </>
           )}
         </div>

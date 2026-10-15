@@ -109,18 +109,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
-      if (data.session?.user) {
-        fetchProfile(data.session.user.id).finally(() => {
-          if (mounted) setLoading(false);
-        });
-      } else {
-        setLoading(false);
-      }
-    });
+    // Safety fallback: never keep auth in loading state for more than 1 second
+    const timeoutId = setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 1000);
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        clearTimeout(timeoutId);
+        setSession(data.session);
+        setUser(data.session?.user ?? null);
+        if (data.session?.user) {
+          fetchProfile(data.session.user.id).finally(() => {
+            if (mounted) setLoading(false);
+          });
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          clearTimeout(timeoutId);
+          setLoading(false);
+        }
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, sess) => {
