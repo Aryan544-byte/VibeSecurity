@@ -1,6 +1,7 @@
 import { Check, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useNavigate } from "react-router-dom";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import type { BillingCycle } from "@/lib/types";
 
 export interface PricingTier {
@@ -93,21 +94,26 @@ export function PricingCard({ tier, index = 0, billingCycle }: PricingCardProps)
       </ul>
 
       {/* CTA */}
-      <button
-        id={`pricing-cta-${tier.id}`}
-        onClick={handleCta}
-        className={cn(
-          "mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all",
-          tier.popular
-            ? "bg-gradient-primary text-primary-foreground shadow-glow-sm hover:scale-[1.02]"
-            : tier.id === "enterprise"
-            ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md hover:scale-[1.02]"
-            : "border border-border bg-secondary text-foreground hover:border-primary/60"
-        )}
-      >
-        {tier.id !== "free" && <Sparkles className="h-3.5 w-3.5" />}
-        {tier.cta}
-      </button>
+      {tier.popular || tier.id === "enterprise" ? (
+        <NeonEdgeButton
+          id={`pricing-cta-${tier.id}`}
+          onClick={handleCta}
+          neonColor={tier.id === "enterprise" ? "amber" : "emerald"}
+          fullWidth
+          className="mt-6"
+          icon={tier.id !== "free" ? <Sparkles className="h-3.5 w-3.5" /> : undefined}
+        >
+          {tier.cta}
+        </NeonEdgeButton>
+      ) : (
+        <button
+          id={`pricing-cta-${tier.id}`}
+          onClick={handleCta}
+          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all border border-border bg-secondary text-foreground hover:border-primary/60 cursor-pointer"
+        >
+          {tier.cta}
+        </button>
+      )}
 
       {tier.threeDayPrice !== undefined && (
         <button

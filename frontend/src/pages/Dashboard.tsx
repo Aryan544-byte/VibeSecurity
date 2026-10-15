@@ -13,6 +13,10 @@ import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
 import { ProLockOverlay } from "@/components/ProLockOverlay";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { AdvancedDataTable, type ColumnDef } from "@/components/ui/advanced-data-table";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   LineChart,
@@ -37,6 +41,18 @@ function getRiskInfo(score: number) {
   if (score >= 40) return { label: "MODERATE", color: "#FFD93D", textClass: "text-severity-medium" };
   if (score >= 20) return { label: "LOW", color: "#4ECDC4", textClass: "text-severity-low" };
   return { label: "SAFE", color: "#00D68F", textClass: "text-primary" };
+}
+
+interface ScanRow {
+  id: string;
+  displayId: string;
+  target: string;
+  date: string;
+  score: number;
+  findings: { c?: number; h?: number; m?: number; l?: number };
+  status: string;
+  duration: string;
+  scanId?: string;
 }
 
 export default function Dashboard() {
@@ -135,6 +151,139 @@ export default function Dashboard() {
     return result;
   }, [scanHistory]);
 
+  const tableData: ScanRow[] = useMemo(() => {
+    if (scanHistory.length === 0) {
+      return [
+        { id: "1", displayId: "SCAN-5X8K2M", target: "https://example-app.vercel.app", date: "May 25, 2026", score: 78, findings: { c: 3, h: 3, m: 3 }, status: "Complete", duration: "42s" },
+        { id: "2", displayId: "SCAN-3A7J1L", target: "https://my-saas-dashboard.vercel.app", date: "May 24, 2026", score: 45, findings: { c: 1, h: 2, m: 2, l: 1 }, status: "Complete", duration: "58s" },
+        { id: "3", displayId: "SCAN-9B4F6P", target: "https://ecommerce-store.netlify.app", date: "May 23, 2026", score: 92, findings: { c: 5, h: 4, m: 3, l: 1 }, status: "Complete", duration: "35s" },
+        { id: "4", displayId: "SCAN-2C8H3N", target: "https://blog-platform.vercel.app", date: "May 22, 2026", score: 31, findings: { h: 1, m: 2, l: 2 }, status: "Complete", duration: "28s" },
+        { id: "5", displayId: "SCAN-7D1M9R", target: "https://ai-chat-app.vercel.app", date: "May 21, 2026", score: 67, findings: { c: 2, h: 3, m: 2, l: 1 }, status: "Complete", duration: "51s" }
+      ];
+    }
+    return scanHistory.map((scan) => {
+      const r = scan.scan_result;
+      const d = new Date(scan.created_at);
+      const dateStr = `${d.toLocaleString('default', { month: 'short' })} ${d.getDate()}, ${d.getFullYear()}`;
+      return {
+        id: scan.id,
+        scanId: scan.id,
+        displayId: `SCAN-${scan.id.slice(0, 6).toUpperCase()}`,
+        target: r.url || "Code Scan",
+        date: dateStr,
+        score: r.risk_score,
+        findings: {
+          c: r.total_critical,
+          h: r.total_high,
+          m: r.total_medium,
+          l: r.total_low,
+        },
+        status: "Complete",
+        duration: `${r.scan_duration_seconds.toFixed(0)}s`,
+      };
+    });
+  }, [scanHistory]);
+
+  const columns: ColumnDef<ScanRow>[] = useMemo(() => [
+    {
+      id: "displayId",
+      header: "Scan ID",
+      accessorKey: "displayId",
+      sortable: true,
+      cell: ({ row }) => (
+        <span className="font-mono text-primary text-xs font-semibold hover:underline">
+          {row.scanId ? (
+            <Link to={`/audit?scan_id=${row.scanId}`}>{row.displayId}</Link>
+          ) : (
+            <Link to="/audit">{row.displayId}</Link>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "target",
+      header: "Target URL / Asset",
+      accessorKey: "target",
+      sortable: true,
+      cell: ({ row }) => (
+        <span className="text-xs text-neutral-300 font-mono truncate max-w-[200px] block" title={row.target}>
+          {row.target}
+        </span>
+      ),
+    },
+    {
+      id: "date",
+      header: "Date",
+      accessorKey: "date",
+      sortable: true,
+      cell: ({ row }) => (
+        <span className="text-xs text-neutral-400">{row.date}</span>
+      ),
+    },
+    {
+      id: "score",
+      header: "Risk Score",
+      accessorKey: "score",
+      sortable: true,
+      align: "center",
+      cell: ({ row }) => {
+        const info = getRiskInfo(row.score);
+        return (
+          <span
+            className="text-xs font-bold font-mono px-2 py-0.5 rounded-full border border-current/20 bg-current/10"
+            style={{ color: info.color }}
+          >
+            {row.score}
+          </span>
+        );
+      },
+    },
+    {
+      id: "findings",
+      header: "Vulnerability Breakdown",
+      cell: ({ row }) => {
+        const { c, h, m, l } = row.findings;
+        const isClean = !c && !h && !m && !l;
+        if (isClean) {
+          return (
+            <Badge variant="soft" tone="success" className="text-[10px] h-5">
+              Clean
+            </Badge>
+          );
+        }
+        return (
+          <div className="flex gap-1.5 text-[10px] font-bold">
+            {c ? <span className="rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-red-400">{c}C</span> : null}
+            {h ? <span className="rounded bg-orange-500/15 border border-orange-500/30 px-1.5 py-0.5 text-orange-400">{h}H</span> : null}
+            {m ? <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-amber-400">{m}M</span> : null}
+            {l ? <span className="rounded bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 text-sky-400">{l}L</span> : null}
+          </div>
+        );
+      },
+    },
+    {
+      id: "status",
+      header: "Status",
+      accessorKey: "status",
+      sortable: true,
+      cell: () => (
+        <Badge variant="soft" tone="success" dot pulse className="text-[10px] font-semibold h-5">
+          Complete
+        </Badge>
+      ),
+    },
+    {
+      id: "duration",
+      header: "Duration",
+      accessorKey: "duration",
+      sortable: true,
+      align: "right",
+      cell: ({ row }) => (
+        <span className="text-xs text-neutral-400 font-mono">{row.duration}</span>
+      ),
+    },
+  ], []);
+
   if (!isPro) {
     return (
       <div className="min-h-screen bg-[#060A0E] text-foreground flex flex-col font-sans">
@@ -150,18 +299,22 @@ export default function Dashboard() {
             Detailed security analytics, scan history, and trend reports are available on Pro and Enterprise plans.
           </p>
           <div className="flex flex-col sm:flex-row gap-4">
-            <Link
+            <NeonEdgeButton
+              as={Link}
               to="/login?plan=pro"
-              className="flex h-12 items-center justify-center rounded-md bg-[#00D68F] px-8 text-sm font-bold text-[#060A0E] transition-transform hover:scale-105"
+              neonColor="emerald"
+              size="lg"
             >
               Upgrade to Pro
-            </Link>
-            <Link
+            </NeonEdgeButton>
+            <NeonEdgeButton
+              as={Link}
               to="/login?plan=enterprise"
-              className="flex h-12 items-center justify-center rounded-md border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-white transition-colors hover:bg-white/[0.02]"
+              neonColor="amber"
+              size="lg"
             >
               View Enterprise
-            </Link>
+            </NeonEdgeButton>
           </div>
         </div>
         <Footer />
@@ -182,13 +335,43 @@ export default function Dashboard() {
               <h1 className="text-4xl font-extrabold tracking-tight">Dashboard</h1>
               <p className="mt-2 text-muted-foreground">Your security posture overview and scan history.</p>
             </div>
-            <Link
+            <NeonEdgeButton
+              as={Link}
               to="/audit"
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-bold text-primary-foreground transition-all hover:bg-primary-glow"
+              neonColor="emerald"
+              size="md"
+              className="gap-2"
             >
               <Plus className="h-4 w-4" /> New Scan
-            </Link>
+            </NeonEdgeButton>
           </div>
+
+          {/* CRITICAL SECURITY ALERT */}
+          {totalCritical > 0 && (
+            <div className="mb-6">
+              <Alert
+                tone="danger"
+                className="p-4 border-red-500/30 bg-red-500/10 shadow-lg shadow-red-950/20"
+                action={
+                  <NeonEdgeButton
+                    as={Link}
+                    to="/audit"
+                    neonColor="emerald"
+                    size="sm"
+                  >
+                    Start Remediation
+                  </NeonEdgeButton>
+                }
+              >
+                <AlertTitle className="text-sm font-bold text-white">
+                  {totalCritical} Critical Security {totalCritical > 1 ? "Issues" : "Issue"} Detected
+                </AlertTitle>
+                <AlertDescription className="text-xs text-red-200/85 mt-0.5">
+                  Your codebase has critical vulnerabilities requiring immediate patching to prevent exploit attempts.
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
 
           {/* 4 STATS CARDS */}
           <div className="mb-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -374,11 +557,14 @@ export default function Dashboard() {
                   <Github className="h-4 w-4 text-primary" />
                   GitHub Repository Monitoring
                 </h3>
-                <p className="text-xs text-muted-foreground mt-1">Connect GitHub to scan your full repository for vulnerabilities.</p>
-                <div className="mt-2 flex items-center gap-1.5 rounded-md bg-severity-medium/10 px-2 py-1 w-fit border border-severity-medium/20">
-                  <AlertTriangle className="h-3 w-3 text-severity-medium" />
-                  <span className="text-[10px] text-severity-medium font-semibold uppercase tracking-wider">Note: Only for projects that are open source</span>
-                </div>
+                <Alert
+                  tone="warning"
+                  className="mt-3 py-2 px-3 border-amber-500/30 bg-amber-500/10 max-w-md"
+                >
+                  <AlertDescription className="text-xs text-amber-300 font-medium">
+                    Note: GitHub monitoring is available for public and open-source repositories.
+                  </AlertDescription>
+                </Alert>
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-xs font-semibold text-primary">Active</span>
@@ -410,105 +596,17 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* RECENT SCANS TABLE */}
-          <div className="rounded-xl border border-border bg-[#111118]/80 overflow-hidden">
-            <div className="flex items-center justify-between p-6 pb-4">
-              <h3 className="text-sm font-bold">Recent Scans</h3>
-              <Link to="/audit" className="text-xs font-semibold text-primary transition-colors hover:text-primary-glow flex items-center gap-1">
-                View all <ChevronRight className="h-3 w-3" />
-              </Link>
-            </div>
-            
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-y border-border/40 bg-background-secondary/20 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <th className="px-6 py-4">Scan</th>
-                    <th className="px-6 py-4">Target</th>
-                    <th className="px-6 py-4">Date</th>
-                    <th className="px-6 py-4 text-center">Risk Score</th>
-                    <th className="px-6 py-4">Findings</th>
-                    <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4 text-right">Duration</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40">
-                  {scanHistory.length === 0 ? (
-                    // Mock rows for empty state to match design visual
-                    [
-                      { id: "SCAN-5X8K2M", target: "https://example-app.vercel.app", date: "May 25, 2026", score: 78, f: {c:3, h:3, m:3}, dur: "42s" },
-                      { id: "SCAN-3A7J1L", target: "https://my-saas-dashboard.vercel.app", date: "May 24, 2026", score: 45, f: {c:1, h:2, m:2, l:1}, dur: "58s" },
-                      { id: "SCAN-9B4F6P", target: "https://ecommerce-store.netlify.app", date: "May 23, 2026", score: 92, f: {c:5, h:4, m:3, l:1}, dur: "35s" },
-                      { id: "SCAN-2C8H3N", target: "https://blog-platform.vercel.app", date: "May 22, 2026", score: 31, f: {h:1, m:2, l:2}, dur: "28s" },
-                      { id: "SCAN-7D1M9R", target: "https://ai-chat-app.vercel.app", date: "May 21, 2026", score: 67, f: {c:2, h:3, m:2, l:1}, dur: "51s" }
-                    ].map((row, i) => (
-                      <tr key={i} className="transition-colors hover:bg-white/[0.02]">
-                        <td className="px-6 py-4 font-mono text-primary text-xs">{row.id}</td>
-                        <td className="px-6 py-4 text-muted-foreground text-xs truncate max-w-[200px]">{row.target}</td>
-                        <td className="px-6 py-4 text-muted-foreground text-xs">{row.date}</td>
-                        <td className="px-6 py-4 text-center font-bold text-xs" style={{ color: getRiskInfo(row.score).color }}>
-                          {row.score}
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex gap-1.5 text-[10px] font-bold">
-                            {row.f.c && <span className="rounded bg-severity-critical/15 px-1.5 py-0.5 text-severity-critical">{row.f.c}C</span>}
-                            {row.f.h && <span className="rounded bg-severity-high/15 px-1.5 py-0.5 text-severity-high">{row.f.h}H</span>}
-                            {row.f.m && <span className="rounded bg-severity-medium/15 px-1.5 py-0.5 text-severity-medium">{row.f.m}M</span>}
-                            {row.f.l && <span className="rounded bg-severity-low/15 px-1.5 py-0.5 text-severity-low">{row.f.l}L</span>}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className="rounded-full bg-severity-safe/10 px-2.5 py-1 text-[10px] font-bold text-severity-safe">
-                            Complete
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-right text-xs text-muted-foreground">{row.dur}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    scanHistory.slice(0, 10).map((scan) => {
-                      const r = scan.scan_result;
-                      const date = new Date(scan.created_at);
-                      return (
-                        <tr key={scan.id} className="transition-colors hover:bg-white/[0.02]">
-                          <td className="px-6 py-4 font-mono text-primary text-xs">
-                            <Link to={`/audit?scan_id=${scan.id}`}>SCAN-{scan.id.slice(0, 6).toUpperCase()}</Link>
-                          </td>
-                          <td className="px-6 py-4 text-muted-foreground text-xs truncate max-w-[200px]">
-                            {r.url || "Code Scan"}
-                          </td>
-                          <td className="px-6 py-4 text-muted-foreground text-xs">
-                            {`${date.toLocaleString('default', { month: 'short' })} ${date.getDate()}, ${date.getFullYear()}`}
-                          </td>
-                          <td className="px-6 py-4 text-center font-bold text-xs" style={{ color: getRiskInfo(r.risk_score).color }}>
-                            {r.risk_score}
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="flex gap-1.5 text-[10px] font-bold">
-                              {r.total_critical > 0 && <span className="rounded bg-severity-critical/15 px-1.5 py-0.5 text-severity-critical">{r.total_critical}C</span>}
-                              {r.total_high > 0 && <span className="rounded bg-severity-high/15 px-1.5 py-0.5 text-severity-high">{r.total_high}H</span>}
-                              {r.total_medium > 0 && <span className="rounded bg-severity-medium/15 px-1.5 py-0.5 text-severity-medium">{r.total_medium}M</span>}
-                              {r.total_low > 0 && <span className="rounded bg-severity-low/15 px-1.5 py-0.5 text-severity-low">{r.total_low}L</span>}
-                              {r.total_critical === 0 && r.total_high === 0 && r.total_medium === 0 && r.total_low === 0 && (
-                                <span className="text-severity-safe opacity-70">Clean</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-6 py-4">
-                            <span className="rounded-full bg-severity-safe/10 px-2.5 py-1 text-[10px] font-bold text-severity-safe">
-                              Complete
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-right text-xs text-muted-foreground">
-                            {r.scan_duration_seconds.toFixed(0)}s
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+          {/* RECENT SCANS ADVANCED DATA TABLE */}
+          <div className="rounded-2xl border border-white/10 bg-[#111118]/90 p-6 shadow-2xl backdrop-blur-xl">
+            <AdvancedDataTable<ScanRow>
+              title="Recent Security Scans"
+              searchPlaceholder="Filter scans by ID, target URL, or status..."
+              data={tableData}
+              columns={columns}
+              defaultPageSize={5}
+              accentColor="#00D68F"
+              className="border border-white/5 bg-transparent"
+            />
           </div>
           
         </div>

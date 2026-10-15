@@ -1,21 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Globe,
-  Code2,
-  Database,
-  KeyRound,
   Shield,
-  HelpCircle,
-  Loader2,
-  AlertCircle,
   Sparkles,
-  Search,
-  Server,
-  FileText,
-  Box,
-  Check,
-  Play
+  RefreshCw,
+  ExternalLink,
+  RotateCcw,
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
@@ -23,24 +13,16 @@ import { RiskGauge } from "@/components/RiskGauge";
 import { FindingCard } from "@/components/FindingCard";
 import { ScanProgress, type ScanStep } from "@/components/ScanProgress";
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { ProLockOverlay } from "@/components/ProLockOverlay";
-import { scanCode, scanUrl, API_BASE } from "@/lib/api";
+import { scanUrl, API_BASE } from "@/lib/api";
 import { EXAMPLE_REPORT } from "@/lib/exampleReport";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { AdBanner } from "@/components/AdBanner";
-
-type Tab = "url" | "code" | "schema" | "env";
-type CodeSubTab = "rls" | "firebase" | "api" | "schema" | "env";
-
-const allTabs: { id: Tab; label: string; icon: typeof Globe; proOnly: boolean }[] = [
-  { id: "url", label: "URL Scan", icon: Globe, proOnly: false },
-  { id: "code", label: "Code Paste", icon: Code2, proOnly: true },
-  { id: "schema", label: "Schema", icon: Database, proOnly: true },
-  { id: "env", label: "Env Vars", icon: KeyRound, proOnly: true },
-];
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
+import { Chat, type ChatMessageItem } from "@/components/ui/chat";
 
 const baseSteps: ScanStep[] = [
   { label: "Connecting to target...", status: "pending" },
@@ -48,44 +30,35 @@ const baseSteps: ScanStep[] = [
   { label: "Scanning for exposed API keys...", status: "pending" },
   { label: "Auditing security headers...", status: "pending" },
   { label: "Probing rate limits...", status: "pending" },
-  { label: "Running AI analysis...", status: "pending" },
+  { label: "Running security checks...", status: "pending" },
 ];
 
 type FilterValue = "all" | Severity;
 
-const configItems = [
-  { id: "keys", icon: KeyRound, title: "Exposed API Keys", desc: "Scan JS bundles for leaked secret keys" },
-  { id: "database", icon: Database, title: "Database Security", desc: "Test RLS/Firebase rule misconfigurations" },
-  { id: "infrastructure", icon: Server, title: "Infrastructure Flaws", desc: "Rate limits, open S3 buckets, wildcard CORS" },
-  { id: "ssrf", icon: Shield, title: "SSRF Detection", desc: "Server-side request forgery vulnerabilities" },
-  { id: "jwt", icon: KeyRound, title: "JWT Analysis", desc: "Broken or weak JWT token configurations" },
-  { id: "pathTraversal", icon: FileText, title: "Path Traversal", desc: "Directory traversal and file inclusion attacks" },
-  { id: "sca", icon: Box, title: "Dependency Audit", desc: "Outdated NPM packages with known CVEs" },
-  { id: "leaks", icon: FileText, title: "Information Leaks", desc: ".env files, debug modes, stack traces" },
-  { id: "cors", icon: Globe, title: "CORS Config", desc: "Cross-origin resource sharing misconfigs" },
-  { id: "headers", icon: Shield, title: "Security Headers", desc: "Missing CSP, HSTS, X-Frame-Options" },
-] as const;
+function isValidUrl(str: string): boolean {
+  const trimmed = str.trim();
+  try {
+    const withProto = trimmed.startsWith("http://") || trimmed.startsWith("https://")
+      ? trimmed
+      : `https://${trimmed}`;
+    const parsed = new URL(withProto);
+    return !!parsed.hostname && parsed.hostname.includes(".") && parsed.hostname.length > 3;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeUrl(str: string): string {
+  const trimmed = str.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
 
 const Audit = () => {
   const [params] = useSearchParams();
   const { isPro, addScan, scanHistory } = useAuth();
-
-  const [tab, setTab] = useState<Tab>("url");
-  const [url, setUrl] = useState("");
-  
-  const [showConfig, setShowConfig] = useState(true);
-  const [toggles, setToggles] = useState<Record<string, boolean>>(
-    configItems.reduce((acc, item) => ({ ...acc, [item.id]: true }), {})
-  );
-
-  const [codeSub, setCodeSub] = useState<CodeSubTab>("rls");
-  const [codeValues, setCodeValues] = useState<Record<CodeSubTab, string>>({
-    rls: "",
-    firebase: "",
-    api: "",
-    schema: "",
-    env: "",
-  });
 
   const [scanState, setScanState] = useState<"idle" | "scanning" | "done" | "error">("idle");
   const [steps, setSteps] = useState<ScanStep[]>(baseSteps);
@@ -94,25 +67,119 @@ const Audit = () => {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterValue>("all");
+  const [targetUrl, setTargetUrl] = useState<string>("");
   const intervalRef = useRef<number | null>(null);
 
+  // Initial welcome message
+  const initialMessages: ChatMessageItem[] = useMemo(() => [
+    {
+      id: "msg-welcome",
+      role: "assistant",
+      author: "VibeSecurity Bot",
+      timestamp: "Just now",
+      content:
+        "👋 **Welcome to VibeSecurity Security Audit Assistant!**\n\nGive us the link of the website or web application you want to audit for vulnerabilities, leaked API keys, and security misconfigurations. Enter your URL below to begin.",
+      customComponent: (
+        <div className="mt-2 space-y-2">
+          <p className="text-[11px] text-neutral-400 font-medium">Or try one of our demo targets:</p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              "https://example-app.vercel.app",
+              "https://ecommerce-store.netlify.app",
+              "https://ai-chat-app.vercel.app",
+            ].map((demo) => (
+              <button
+                key={demo}
+                type="button"
+                onClick={() => handleSendMessage(demo)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-[#161F28] hover:border-[#00D68F]/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
+              >
+                <span>{demo.replace("https://", "")}</span>
+                <ExternalLink className="w-3 h-3 opacity-60" />
+              </button>
+            ))}
+          </div>
+        </div>
+      ),
+    },
+  ], []);
+
+  const [messages, setMessages] = useState<ChatMessageItem[]>(initialMessages);
+
+  // Cleanup simulation interval
+  useEffect(() => () => {
+    if (intervalRef.current) window.clearInterval(intervalRef.current);
+  }, []);
+
+  // Handle URL params for example report or scan_id
   useEffect(() => {
     if (params.get("example") === "1") {
       setResult(EXAMPLE_REPORT);
       setScanState("done");
-      setUrl(EXAMPLE_REPORT.url ?? "");
+      setTargetUrl(EXAMPLE_REPORT.url ?? "https://example-app.vercel.app");
+      setMessages([
+        ...initialMessages,
+        {
+          id: "msg-example-user",
+          role: "user",
+          content: EXAMPLE_REPORT.url ?? "https://example-app.vercel.app",
+          timestamp: "Just now",
+        },
+        {
+          id: "msg-example-result",
+          role: "assistant",
+          author: "VibeSecurity Bot",
+          timestamp: "Just now",
+          content: `✅ Security audit report loaded for **${EXAMPLE_REPORT.url}** (${EXAMPLE_REPORT.findings.length} findings, Risk Score: ${EXAMPLE_REPORT.risk_score}/100):`,
+          customComponent: (
+            <ResultsView
+              result={EXAMPLE_REPORT}
+              filter="all"
+              onFilter={() => {}}
+              filtered={EXAMPLE_REPORT.findings}
+              isPro={isPro}
+              onRestart={() => handleResetChat()}
+            />
+          ),
+        },
+      ]);
     } else if (params.get("scan_id")) {
       const sid = params.get("scan_id");
       const found = scanHistory.find((s) => s.id === sid);
       if (found) {
         setResult(found.scan_result);
         setScanState("done");
-        setUrl(found.scan_result.url ?? "");
+        const urlStr = found.scan_result.url ?? "Saved Scan";
+        setTargetUrl(urlStr);
+        setMessages([
+          ...initialMessages,
+          {
+            id: `msg-user-${sid}`,
+            role: "user",
+            content: urlStr,
+            timestamp: "Just now",
+          },
+          {
+            id: `msg-result-${sid}`,
+            role: "assistant",
+            author: "VibeSecurity Bot",
+            timestamp: "Just now",
+            content: `📂 Loaded saved audit for **${urlStr}** (${found.scan_result.findings.length} findings, Risk Score: ${found.scan_result.risk_score}/100):`,
+            customComponent: (
+              <ResultsView
+                result={found.scan_result}
+                filter="all"
+                onFilter={() => {}}
+                filtered={found.scan_result.findings}
+                isPro={isPro}
+                onRestart={() => handleResetChat()}
+              />
+            ),
+          },
+        ]);
       }
     }
-  }, [params, scanHistory]);
-
-  useEffect(() => () => { if (intervalRef.current) window.clearInterval(intervalRef.current); }, []);
+  }, [params, scanHistory, isPro, initialMessages]);
 
   const startProgressSimulation = () => {
     setSteps(baseSteps.map((s) => ({ ...s, status: "pending" })));
@@ -150,18 +217,17 @@ const Audit = () => {
     }
   };
 
-  const handleUrlScan = async () => {
-    if (!url.trim()) {
-      toast.error("Enter a URL to scan");
-      return;
-    }
+  const executeScan = async (cleanUrl: string) => {
     setScanState("scanning");
     setResult(null);
     setError(null);
+    setTargetUrl(cleanUrl);
     startProgressSimulation();
+
     try {
-      const data = await scanUrl(url.trim());
+      const data = await scanUrl(cleanUrl);
       stopProgressSimulation(true);
+
       setTimeout(async () => {
         setResult(data);
         setScanState("done");
@@ -169,272 +235,183 @@ const Audit = () => {
           await addScan(data, data.url);
           toast.success("Scan saved to your dashboard");
         }
-        setTimeout(() => {
-          document.getElementById("results-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }, 100);
-      }, 350);
+
+        // Replace progress message with results view
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== "msg-active-scan"),
+          {
+            id: `msg-done-${Date.now()}`,
+            role: "assistant",
+            author: "VibeSecurity Bot",
+            timestamp: "Just now",
+            content: `✅ Security audit complete for **${cleanUrl}**! Found **${data.findings.length} findings** with an overall Risk Score of **${data.risk_score}/100**.`,
+            customComponent: (
+              <ResultsView
+                result={data}
+                filter="all"
+                onFilter={setFilter}
+                filtered={data.findings}
+                isPro={isPro}
+                onRestart={() => handleResetChat()}
+              />
+            ),
+          },
+        ]);
+      }, 500);
     } catch (e) {
       stopProgressSimulation(false);
       const msg = e instanceof Error ? e.message : "Scan failed";
+      let displayError = `${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`;
       if (msg === "RATE_LIMIT_EXCEEDED") {
-        setError("Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the line!");
+        displayError = "Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the line!";
         toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
-      } else {
-        setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
       }
+
+      setError(displayError);
       setScanState("error");
+
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== "msg-active-scan"),
+        {
+          id: `msg-error-${Date.now()}`,
+          role: "assistant",
+          author: "VibeSecurity Bot",
+          timestamp: "Just now",
+          content: `❌ Scan could not be completed for **${cleanUrl}**`,
+          customComponent: (
+            <Alert
+              tone="danger"
+              className="p-4 border-red-500/30 bg-red-500/10 shadow-lg"
+              action={
+                <NeonEdgeButton
+                  neonColor="emerald"
+                  size="sm"
+                  onClick={() => executeScan(cleanUrl)}
+                >
+                  Try again
+                </NeonEdgeButton>
+              }
+            >
+              <AlertTitle className="font-bold text-white">Scan Failed</AlertTitle>
+              <AlertDescription className="text-xs text-red-200/90 mt-1">
+                {displayError}
+              </AlertDescription>
+            </Alert>
+          ),
+        },
+      ]);
     }
   };
 
-  const handleCodeScan = async () => {
-    setScanState("scanning");
+  const handleSendMessage = (content: string) => {
+    if (!content.trim() || scanState === "scanning") return;
+
+    const userText = content.trim();
+    const userMsg: ChatMessageItem = {
+      id: `msg-user-${Date.now()}`,
+      role: "user",
+      content: userText,
+      timestamp: "Just now",
+    };
+
+    // 1. Check if it's a valid link
+    if (!isValidUrl(userText)) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `msg-invalid-${Date.now()}`,
+          role: "assistant",
+          author: "VibeSecurity Bot",
+          timestamp: "Just now",
+          content:
+            "⚠️ **Not a correct link!** Please provide a proper website URL with a valid domain (e.g., `https://your-app.com` or `https://my-saas.vercel.app`) so we can analyze it for vulnerabilities.",
+        },
+      ]);
+      return;
+    }
+
+    const cleanUrl = normalizeUrl(userText);
+
+    // 2. Add user message and active scan progress component
+    setMessages((prev) => [
+      ...prev,
+      userMsg,
+      {
+        id: "msg-active-scan",
+        role: "assistant",
+        author: "VibeSecurity Bot",
+        timestamp: "Just now",
+        content: `🔍 Analyzing target **${cleanUrl}**... Connecting and executing security test suite.`,
+        customComponent: (
+          <div className="mt-4 p-4 rounded-xl border border-white/10 bg-[#060A0E] shadow-inner">
+            <ScanProgress steps={steps} percent={percent} etaSeconds={eta} />
+          </div>
+        ),
+      },
+    ]);
+
+    // 3. Run the scan
+    executeScan(cleanUrl);
+  };
+
+  const handleResetChat = () => {
+    setScanState("idle");
     setResult(null);
     setError(null);
-    startProgressSimulation();
-    try {
-      const data = await scanCode({
-        rls_sql: codeValues.rls || undefined,
-        firebase_rules: codeValues.firebase || undefined,
-        api_route_code: codeValues.api || undefined,
-        schema_sql: codeValues.schema || undefined,
-        env_var_names: codeValues.env || undefined,
-      });
-      stopProgressSimulation(true);
-      setTimeout(async () => {
-        setResult(data);
-        setScanState("done");
-        if (isPro) {
-          await addScan(data, `Code Scan — ${new Date().toLocaleString()}`);
-          toast.success("Scan saved to your dashboard");
-        }
-        setTimeout(() => {
-          document.getElementById("results-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }, 100);
-      }, 350);
-    } catch (e) {
-      stopProgressSimulation(false);
-      const msg = e instanceof Error ? e.message : "Scan failed";
-      if (msg === "RATE_LIMIT_EXCEEDED") {
-        setError("Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the line!");
-        toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
-      } else {
-        setError(`${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`);
-      }
-      setScanState("error");
-    }
+    setTargetUrl("");
+    setMessages(initialMessages);
   };
 
-  const filtered = useMemo(() => {
-    if (!result) return [];
-    if (filter === "all") return result.findings;
-    return result.findings.filter((f) => f.severity === filter);
-  }, [result, filter]);
-
-  const enabledCount = Object.values(toggles).filter(Boolean).length;
-
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-[#060A0E] text-foreground font-sans flex flex-col relative z-10">
       <NavBar />
-      <div className="container mx-auto max-w-5xl px-4 py-12">
-        
-        {/* TOP SECTION: Header & Tabs */}
-        <div className="mb-10">
-          <h1 className="text-3xl font-bold text-foreground">Security Scan</h1>
-          <p className="mt-2 text-muted-foreground">
-            Enter a target URL and select which checks to run. VibeSecurity will analyze your application for vulnerabilities.
-          </p>
-        </div>
 
-        {/* Tab Selector */}
-        <div className="mb-6 flex space-x-6 border-b border-border/60 pb-2">
-          {allTabs.map((t) => {
-            const active = tab === t.id;
-            const locked = t.proOnly && !isPro;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "relative pb-2 text-sm font-semibold transition-colors",
-                  active ? "text-primary" : locked ? "text-muted-foreground/40 cursor-not-allowed" : "text-muted-foreground hover:text-foreground"
-                )}
-                disabled={locked}
-              >
-                <div className="flex items-center gap-2">
-                  <t.icon className="h-4 w-4" />
-                  {t.label}
-                  {locked && <span className="ml-1 text-[10px]">🔒</span>}
-                </div>
-                {active && (
-                  <div className="absolute -bottom-[9px] left-0 right-0 h-0.5 bg-primary" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* INPUT BAR */}
-        {tab === "url" && (
-          <div className="mb-6 flex gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://your-app.com"
-                className="h-14 w-full rounded-xl border border-border bg-card/50 pl-12 pr-4 text-foreground placeholder:text-muted-foreground/60 outline-none transition-all focus:border-primary focus:bg-card"
-                onKeyDown={(e) => e.key === "Enter" && handleUrlScan()}
-              />
+      <main className="flex-1 container mx-auto max-w-5xl px-4 py-8 flex flex-col">
+        {/* Top Header Badge */}
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary/10 text-primary text-xs font-semibold mb-2">
+              <Shield className="w-3.5 h-3.5" />
+              <span>Interactive Security Scanner</span>
             </div>
+            <h1 className="text-3xl font-extrabold tracking-tight text-white">
+              VibeSecurity Audit Assistant
+            </h1>
+            <p className="text-sm text-neutral-400 mt-1">
+              Send your website URL in the chat below to trigger an automated vulnerability analysis.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
             <button
-              onClick={handleUrlScan}
-              disabled={scanState === "scanning"}
-              className="flex h-14 items-center gap-2 rounded-md bg-primary px-8 font-bold text-primary-foreground transition-all hover:bg-primary-glow disabled:opacity-60"
+              type="button"
+              onClick={handleResetChat}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-[#141B22] hover:bg-[#1E293B] hover:border-white/20 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
             >
-              {scanState === "scanning" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5 fill-current" />}
-              Start Scan
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>New Audit</span>
             </button>
           </div>
-        )}
-
-        {/* CODE/SCHEMA/ENV INPUTS */}
-        {tab !== "url" && (
-          <div className="mb-6 space-y-4">
-            {tab === "code" && (
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    { k: "rls" as const, l: "RLS SQL" },
-                    { k: "firebase" as const, l: "Firebase" },
-                    { k: "api" as const, l: "API Route" },
-                    { k: "schema" as const, l: "Schema SQL" },
-                    { k: "env" as const, l: "Env Names" },
-                  ] as const
-                ).map((s) => (
-                  <button
-                    key={s.k}
-                    onClick={() => setCodeSub(s.k)}
-                    className={cn(
-                      "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                      codeSub === s.k
-                        ? "bg-primary/20 text-primary-glow border border-primary/30"
-                        : "border border-border text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {s.l}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="relative flex gap-4">
-               <textarea
-                value={tab === "schema" ? codeValues.schema : tab === "env" ? codeValues.env : codeValues[codeSub]}
-                onChange={(e) => {
-                  if (tab === "schema") setCodeValues((v) => ({ ...v, schema: e.target.value }));
-                  else if (tab === "env") setCodeValues((v) => ({ ...v, env: e.target.value }));
-                  else setCodeValues((v) => ({ ...v, [codeSub]: e.target.value }));
-                }}
-                spellCheck={false}
-                placeholder={tab === "schema" ? "create table users (...);" : tab === "env" ? "OPENAI_API_KEY\nDATABASE_URL" : `Paste your ${codeSub.toUpperCase()} code here...`}
-                className="scrollbar-thin h-40 w-full resize-y rounded-xl border border-border bg-card/50 p-4 font-mono text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/40 outline-none transition-all focus:border-primary focus:bg-card"
-              />
-              <button
-                onClick={handleCodeScan}
-                disabled={scanState === "scanning"}
-                className="flex h-14 shrink-0 items-center gap-2 rounded-md bg-primary px-8 font-bold text-primary-foreground transition-all hover:bg-primary-glow disabled:opacity-60"
-              >
-                {scanState === "scanning" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5 fill-current" />}
-                Analyze
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* SCAN CONFIGURATION */}
-        <div className="mb-12 overflow-hidden rounded-xl border border-border bg-[#16161F]/80">
-          <div className="flex items-center justify-between border-b border-border/40 p-4">
-            <h3 className="font-semibold text-foreground">Scan Configuration</h3>
-            <div className="flex items-center gap-4">
-              <span className="text-xs text-muted-foreground">{enabledCount}/{configItems.length} checks enabled</span>
-              <button
-                onClick={() => setShowConfig(!showConfig)}
-                className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {showConfig ? "Hide" : "Show"}
-              </button>
-            </div>
-          </div>
-          
-          {showConfig && (
-            <div className="grid grid-cols-1 gap-4 p-6 md:grid-cols-2">
-              {configItems.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => setToggles(t => ({ ...t, [item.id]: !t[item.id] }))}
-                  className="flex items-start gap-4 rounded-lg border border-transparent p-3 text-left transition-colors hover:bg-white/[0.02] hover:border-border/50"
-                >
-                  <div className={cn(
-                    "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors",
-                    toggles[item.id] ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background-secondary"
-                  )}>
-                    {toggles[item.id] && <Check className="h-3 w-3" strokeWidth={3} />}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <item.icon className="h-4 w-4 text-muted-foreground/70" />
-                      <span className="font-semibold text-foreground text-sm">{item.title}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground/70">{item.desc}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
-        {/* RESULTS AREA */}
-        <div id="results-section" className="min-h-[400px]">
-          {scanState === "idle" && !result && (
-            <div className="flex h-full flex-col items-center justify-center py-20 text-center opacity-60">
-              <Shield className="mb-4 h-12 w-12 text-muted-foreground" />
-              <p className="text-muted-foreground">Ready to analyze your application.</p>
-            </div>
-          )}
-          
-          {scanState === "scanning" && (
-            <div className="flex min-h-[300px] items-center justify-center">
-              <ScanProgress steps={steps} percent={percent} etaSeconds={eta} />
-            </div>
-          )}
-          
-          {scanState === "error" && (
-            <div className="flex min-h-[300px] flex-col items-center justify-center text-center animate-fade-in">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-severity-critical/40 bg-severity-critical/10">
-                <AlertCircle className="h-8 w-8 text-severity-critical" />
-              </div>
-              <h3 className="mt-4 text-lg font-bold">Scan failed</h3>
-              <p className="mt-2 max-w-md text-sm text-muted-foreground">{error}</p>
-              <button
-                onClick={() => setScanState("idle")}
-                className="mt-4 rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold hover:border-primary/60"
-              >
-                Try again
-              </button>
-            </div>
-          )}
-          
-          {scanState === "done" && result && (
-            <ResultsView
-              result={result}
-              filter={filter}
-              onFilter={setFilter}
-              filtered={filtered}
-              isPro={isPro}
-            />
-          )}
+        {/* Chat Component */}
+        <div className="flex-1 min-h-[650px] flex flex-col rounded-2xl border border-white/10 bg-[#0B1015]/95 shadow-2xl backdrop-blur-xl overflow-hidden">
+          <Chat
+            messages={messages}
+            onSendMessage={handleSendMessage}
+            isGenerating={scanState === "scanning"}
+            headerTitle="VibeSecurity Audit Assistant"
+            headerSubtitle="Automated vulnerability & cyber threat engine"
+            headerModelBadge="Engine v2.4"
+            composerPlaceholder="Give us your website link to check for vulnerabilities (e.g. https://your-app.com)..."
+            accentColor="#00D68F"
+            onClearChat={handleResetChat}
+            className="h-[750px] border-none bg-transparent"
+          />
         </div>
-      </div>
+      </main>
+
       <Footer />
     </div>
   );
@@ -446,15 +423,19 @@ interface ResultsViewProps {
   onFilter: (f: FilterValue) => void;
   filtered: Finding[];
   isPro: boolean;
+  onRestart?: () => void;
 }
 
-function ResultsView({ result, filter, onFilter, filtered, isPro }: ResultsViewProps) {
+function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: ResultsViewProps) {
+  const [activeFilter, setActiveFilter] = useState<FilterValue>(filter);
+
   const stats: { label: string; key: Severity; value: number; color: string }[] = [
     { label: "Critical", key: "critical", value: result.total_critical, color: "text-severity-critical" },
     { label: "High", key: "high", value: result.total_high, color: "text-severity-high" },
     { label: "Medium", key: "medium", value: result.total_medium, color: "text-severity-medium" },
     { label: "Low", key: "low", value: result.total_low, color: "text-severity-low" },
   ];
+
   const filters: { id: FilterValue; label: string }[] = [
     { id: "all", label: "All" },
     { id: "critical", label: "Critical" },
@@ -463,37 +444,43 @@ function ResultsView({ result, filter, onFilter, filtered, isPro }: ResultsViewP
     { id: "low", label: "Low" },
   ];
 
+  const currentFiltered = useMemo(() => {
+    if (activeFilter === "all") return result.findings;
+    return result.findings.filter((f) => f.severity === activeFilter);
+  }, [result, activeFilter]);
+
+  const handleFilterClick = (f: FilterValue) => {
+    setActiveFilter(f);
+    onFilter(f);
+  };
+
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 mt-3 animate-fade-in w-full text-foreground">
       <AdBanner />
+
       {/* Risk score header */}
-      <div className="grid gap-6 rounded-2xl border border-border bg-card/60 p-6 backdrop-blur-md md:grid-cols-[auto_1fr]">
+      <div className="grid gap-6 rounded-2xl border border-white/10 bg-[#060A0E]/90 p-5 backdrop-blur-md md:grid-cols-[auto_1fr] shadow-lg">
         <RiskGauge score={result.risk_score} level={result.risk_level} />
-        <div className="flex flex-col justify-center gap-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="rounded-md border border-border bg-background-secondary/60 px-2 py-1">
+        <div className="flex flex-col justify-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+            <span className="rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5">
               Scan {result.scan_id.slice(0, 8)}
             </span>
             {result.url && (
-              <span className="truncate max-w-[200px] sm:max-w-md rounded-md border border-border bg-background-secondary/60 px-2 py-1 font-mono">
+              <span className="truncate max-w-[200px] sm:max-w-md rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5 font-mono text-emerald-400">
                 {result.url}
               </span>
             )}
-            <span className="rounded-md border border-border bg-background-secondary/60 px-2 py-1">
+            <span className="rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5">
               {result.scan_duration_seconds.toFixed(2)}s
             </span>
             {result.js_bundles_scanned !== undefined && (
-              <span className="rounded-md border border-border bg-background-secondary/60 px-2 py-1">
+              <span className="rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5">
                 {result.js_bundles_scanned} bundles
               </span>
             )}
-            {result.endpoints_discovered !== undefined && (
-              <span className="rounded-md border border-border bg-background-secondary/60 px-2 py-1">
-                {result.endpoints_discovered} endpoints
-              </span>
-            )}
             {result.ai_enhanced && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-1 text-primary-glow">
+              <span className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary text-[11px]">
                 <Sparkles className="h-3 w-3" /> AI enhanced × {result.ai_enhanced_count ?? 0}
               </span>
             )}
@@ -503,10 +490,10 @@ function ResultsView({ result, filter, onFilter, filtered, isPro }: ResultsViewP
             {stats.map((s) => (
               <div
                 key={s.key}
-                className="rounded-xl border border-border bg-background-secondary/60 p-3 text-center"
+                className="rounded-xl border border-white/10 bg-[#141B22] p-2.5 text-center"
               >
-                <div className={cn("font-mono text-2xl font-bold tabular-nums", s.color)}>{s.value}</div>
-                <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <div className={cn("font-mono text-xl font-bold tabular-nums", s.color)}>{s.value}</div>
+                <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
                   {s.label}
                 </div>
               </div>
@@ -516,47 +503,59 @@ function ResultsView({ result, filter, onFilter, filtered, isPro }: ResultsViewP
       </div>
 
       {/* Filters & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {filters.map((f) => (
             <button
               key={f.id}
-              onClick={() => onFilter(f.id)}
+              onClick={() => handleFilterClick(f.id)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-semibold transition-all",
-                filter === f.id
-                  ? "border-primary bg-primary/15 text-primary-glow shadow-glow-sm"
-                  : "border-border bg-background-secondary/60 text-muted-foreground hover:text-foreground"
+                "rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer",
+                activeFilter === f.id
+                  ? "border-[#00D68F] bg-[#00D68F]/15 text-[#00D68F] shadow-sm shadow-[#00D68F]/20"
+                  : "border-white/10 bg-[#141B22] text-neutral-400 hover:text-white"
               )}
             >
               {f.label}
               {f.id !== "all" && (
-                <span className="ml-1 text-muted-foreground/70">
+                <span className="ml-1 text-neutral-400">
                   {result.findings.filter((x) => x.severity === f.id).length}
                 </span>
               )}
             </button>
           ))}
         </div>
-        {isPro && (
-          <button
-            onClick={() => window.open(`${API_BASE}/api/v1/reports/${result.scan_id}`, "_blank")}
-            className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary-glow transition-all hover:bg-primary/20"
-          >
-            Download PDF Report
-          </button>
-        )}
+
+        <div className="flex items-center gap-2">
+          {isPro && (
+            <button
+              onClick={() => window.open(`${API_BASE}/api/v1/reports/${result.scan_id}`, "_blank")}
+              className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-all hover:bg-primary/20 cursor-pointer"
+            >
+              Download PDF Report
+            </button>
+          )}
+          {onRestart && (
+            <button
+              onClick={onRestart}
+              className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#141B22] px-3 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Scan Another URL</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Findings */}
-      {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card/40 p-12 text-center">
+      {/* Findings Cards */}
+      {currentFiltered.length === 0 ? (
+        <div className="rounded-2xl border border-white/10 bg-[#111118]/80 p-8 text-center">
           <SeverityBadge severity="info" className="mx-auto" />
-          <p className="mt-3 text-sm text-muted-foreground">No findings in this category. Nice.</p>
+          <p className="mt-3 text-sm text-neutral-400">No findings in this category. Clean posture!</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((f, i) => (
+          {currentFiltered.map((f, i) => (
             <FindingCard key={f.id + i} finding={f} index={i} isPro={isPro} />
           ))}
         </div>

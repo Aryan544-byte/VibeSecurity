@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { Severity } from "@/lib/types";
 import { AlertOctagon, AlertTriangle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 
 interface SeverityBadgeProps {
   severity: Severity;
@@ -8,60 +9,55 @@ interface SeverityBadgeProps {
   pulse?: boolean;
 }
 
-const config: Record<Severity, { label: string; color: string; bg: string; border: string; Icon: typeof Info }> = {
+const config: Record<
+  Severity,
+  { label: string; tone: BadgeTone; Icon: typeof Info; customClass?: string }
+> = {
   critical: {
     label: "Critical",
-    color: "text-severity-critical",
-    bg: "bg-severity-critical/10",
-    border: "border-severity-critical/40",
+    tone: "danger",
     Icon: AlertOctagon,
+    customClass: "border-red-500/40 bg-red-500/15 text-red-400 shadow-sm shadow-red-950/30",
   },
   high: {
     label: "High",
-    color: "text-severity-high",
-    bg: "bg-severity-high/10",
-    border: "border-severity-high/40",
+    tone: "danger",
     Icon: ShieldAlert,
+    customClass: "border-orange-500/40 bg-orange-500/15 text-orange-400",
   },
   medium: {
     label: "Medium",
-    color: "text-severity-medium",
-    bg: "bg-severity-medium/10",
-    border: "border-severity-medium/40",
+    tone: "warning",
     Icon: AlertTriangle,
+    customClass: "border-amber-500/40 bg-amber-500/15 text-amber-400",
   },
   low: {
     label: "Low",
-    color: "text-severity-low",
-    bg: "bg-severity-low/10",
-    border: "border-severity-low/40",
+    tone: "neutral",
     Icon: Info,
+    customClass: "border-sky-500/40 bg-sky-500/15 text-sky-400",
   },
   info: {
     label: "Info",
-    color: "text-severity-info",
-    bg: "bg-severity-info/10",
-    border: "border-severity-info/40",
+    tone: "success",
     Icon: ShieldCheck,
+    customClass: "border-emerald-500/40 bg-emerald-500/15 text-emerald-400",
   },
 };
 
 export function SeverityBadge({ severity, className, pulse }: SeverityBadgeProps) {
-  const c = config[severity];
+  const c = config[severity] || config.info;
   const Icon = c.Icon;
   return (
-    <span
-      className={cn(
-        "relative inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold uppercase tracking-wide",
-        c.bg,
-        c.color,
-        c.border,
-        pulse && severity === "critical" && "animate-glow-pulse",
-        className,
-      )}
+    <Badge
+      variant="soft"
+      tone={c.tone}
+      dot
+      pulse={pulse || severity === "critical"}
+      className={cn("uppercase tracking-wider font-bold text-[11px] gap-1.5 h-6", c.customClass, className)}
     >
-      <Icon className="h-3.5 w-3.5" aria-hidden />
-      {c.label}
-    </span>
+      <Icon className="h-3 w-3" aria-hidden />
+      <span>{c.label}</span>
+    </Badge>
   );
 }

@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { AnimatedBackground } from "@/components/AnimatedBackground";
+import { ScrollVelocityText } from "@/components/ui/scrollvelocitytext";
 import { cn } from "@/lib/utils";
 
 const features = [
@@ -93,12 +95,14 @@ const Index = () => {
           </p>
 
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 w-full">
-            <Link
+            <NeonEdgeButton
+              as={Link}
               to="/audit"
-              className="flex h-12 items-center justify-center gap-2 rounded-md bg-[#00D68F] px-8 text-sm font-bold text-[#060A0E] transition-all hover:bg-[#00D68F]/90 hover:scale-105"
+              size="lg"
+              neonColor="emerald"
             >
               Start Your First Scan →
-            </Link>
+            </NeonEdgeButton>
             <a
               href="#how-it-works"
               className="flex h-12 items-center justify-center rounded-md border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all hover:border-[#8B8BA7]/30 hover:text-white"
@@ -111,6 +115,30 @@ const Index = () => {
         {/* Scroll indicator */}
         <div className="absolute bottom-10 left-1/2 -translate-x-1/2 animate-bounce flex h-10 w-6 items-start justify-center rounded-full border-2 border-[#1E1E2E] p-1">
           <div className="h-2 w-1 rounded-full bg-[#00D68F]" />
+        </div>
+      </section>
+
+      {/* KINETIC SCROLL VELOCITY TEXT TICKER */}
+      <section className="relative overflow-hidden border-y border-white/10 bg-[#070C10] py-8 z-10">
+        <div className="flex flex-col gap-3 pointer-events-none select-none">
+          <div className="overflow-hidden whitespace-nowrap flex justify-center">
+            <ScrollVelocityText
+              text="⚡ REAL-TIME SECURITY AUDIT • ZERO CONFIG SCANNER • CVE INTELLIGENCE • INSTANT VIBE-CODE PROTECTION •"
+              className="text-xl sm:text-3xl font-extrabold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-[#00D68F] via-[#38BDF8] to-[#00D68F] uppercase"
+              intensity={1.2}
+              expandDistance={500}
+              maxScale={1.25}
+            />
+          </div>
+          <div className="overflow-hidden whitespace-nowrap flex justify-center opacity-60">
+            <ScrollVelocityText
+              text="🛡️ SUPABASE RLS • FIREWALL RULES • API SECRETS • OWASP TOP 10 • DEPENDENCY AUDITING •"
+              className="text-xs sm:text-base font-semibold tracking-widest text-[#8B8BA7] uppercase font-mono"
+              intensity={0.8}
+              expandDistance={600}
+              maxScale={1.15}
+            />
+          </div>
         </div>
       </section>
 
@@ -213,12 +241,14 @@ const Index = () => {
             Run your first scan in under 60 seconds. No setup required.
           </p>
           <div className="mt-10 flex justify-center">
-            <Link
+            <NeonEdgeButton
+              as={Link}
               to="/audit"
-              className="group flex h-14 items-center gap-2 rounded-md bg-primary px-8 text-base font-semibold text-primary-foreground transition-all hover:bg-primary-glow hover:shadow-glow-sm"
+              size="lg"
+              neonColor="emerald"
             >
-              Start Free Scan <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
+              Start Free Scan →
+            </NeonEdgeButton>
           </div>
         </div>
       </section>

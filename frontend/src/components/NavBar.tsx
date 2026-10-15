@@ -1,10 +1,24 @@
-import { Link, NavLink } from "react-router-dom";
-import { cn } from "@/lib/utils";
+import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { Home, Shield, LayoutDashboard, Tag } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { UserMenu } from "@/components/UserMenu";
+import { LoginModal } from "@/components/LoginModal";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 
 export function NavBar() {
   const { user, loading } = useAuth();
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const location = useLocation();
+  const pathname = location.pathname;
+
+  const navItems = [
+    { label: "Home", to: "/", icon: <Home className="size-3.5" />, isActive: pathname === "/" },
+    { label: "Scan", to: "/audit", icon: <Shield className="size-3.5" />, isActive: pathname.startsWith("/audit") },
+    { label: "Dashboard", to: "/dashboard", icon: <LayoutDashboard className="size-3.5" />, isActive: pathname.startsWith("/dashboard") },
+    { label: "Pricing", to: "/pricing", icon: <Tag className="size-3.5" />, isActive: pathname.startsWith("/pricing") },
+  ];
 
   return (
     <header className="sticky top-0 z-50 bg-[#060A0E] border-b border-border/10">
@@ -19,31 +33,14 @@ export function NavBar() {
           </span>
         </Link>
 
-        {/* Nav links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-          {[
-            { to: "/", label: "Home" },
-            { to: "/audit", label: "Scan" },
-            { to: "/dashboard", label: "Dashboard" },
-            { to: "/pricing", label: "Pricing" },
-          ].map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              end={l.to === "/"}
-              className={({ isActive }) =>
-                cn(
-                  "px-3 py-1.5 rounded-md transition-colors",
-                  isActive 
-                    ? "bg-[#00D68F]/10 text-[#00D68F]" 
-                    : "text-[#8B8BA7] hover:text-white"
-                )
-              }
-            >
-              {l.label}
-            </NavLink>
-          ))}
-        </nav>
+        {/* Navigation Panel with EasyUI Breadcrumb */}
+        <div className="hidden md:flex items-center rounded-xl border border-white/5 bg-[#0C1219]/80 px-2 py-1 shadow-inner backdrop-blur-md">
+          <Breadcrumb
+            items={navItems}
+            separator="slash"
+            as={Link}
+          />
+        </div>
 
         {/* Actions */}
         <div className="flex items-center gap-4">
@@ -53,24 +50,34 @@ export function NavBar() {
                 <UserMenu />
               ) : (
                 <>
-                  <Link
-                    to="/login"
-                    className="text-sm font-medium text-[#8B8BA7] hover:text-white transition-colors"
+                  <button
+                    id="nav-login-btn"
+                    type="button"
+                    onClick={() => setLoginModalOpen(true)}
+                    className="text-sm font-medium text-[#8B8BA7] hover:text-white transition-colors cursor-pointer"
                   >
                     Sign In
-                  </Link>
-                  <Link
+                  </button>
+                  <NeonEdgeButton
+                    as={Link}
                     to="/audit"
-                    className="rounded-md bg-[#00D68F] px-4 py-2 text-sm font-bold text-[#060A0E] transition-transform hover:scale-105 hover:bg-[#00D68F]/90"
+                    size="sm"
+                    neonColor="emerald"
                   >
                     Start Scan
-                  </Link>
+                  </NeonEdgeButton>
                 </>
               )}
             </>
           )}
         </div>
       </div>
+
+      {/* EasyUI Login Modal */}
+      <LoginModal
+        isOpen={loginModalOpen}
+        onClose={() => setLoginModalOpen(false)}
+      />
     </header>
   );
 }

@@ -1,6 +1,7 @@
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { Mail, MessageSquare, Clock, Send } from "lucide-react";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 
 export default function Contact() {
   return (
@@ -113,13 +114,14 @@ export default function Contact() {
                 </div>
               </div>
 
-              <button
+              <NeonEdgeButton
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-md bg-[#00D68F] py-3.5 text-sm font-bold text-[#060A0E] transition-all hover:bg-[#00D68F]/90"
+                neonColor="emerald"
+                fullWidth
+                icon={<Send className="h-4 w-4 text-[#00D68F]" />}
               >
-                <Send className="h-4 w-4" />
                 Send Message
-              </button>
+              </NeonEdgeButton>
             </form>
           </div>
         </div>

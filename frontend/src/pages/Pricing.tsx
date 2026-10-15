@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Shield, Check, X, Plus, Minus } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { cn } from "@/lib/utils";
 
 const faqs = [
@@ -111,12 +112,14 @@ export default function Pricing() {
             <span className="text-5xl font-extrabold text-white">$9</span>
             <span className="text-[#8B8BA7] mb-1">/month</span>
           </div>
-          <button
+          <NeonEdgeButton
             onClick={() => navigate("/login?plan=pro")}
-            className="w-full py-3 px-4 rounded-md bg-[#00D68F] text-[#060A0E] font-bold transition-transform hover:scale-[1.02] hover:bg-[#00D68F]/90 mb-3"
+            neonColor="emerald"
+            fullWidth
+            className="mb-3"
           >
             Upgrade to Pro
-          </button>
+          </NeonEdgeButton>
           <button
             onClick={() => navigate("/login?plan=pro&period=1week")}
             className="w-full py-2 px-4 rounded-md border border-[#00D68F]/30 bg-transparent text-[#00D68F] text-sm font-semibold transition-colors hover:bg-[#00D68F]/10 mb-8"
@@ -152,12 +155,14 @@ export default function Pricing() {
             <span className="text-5xl font-extrabold text-white">$19</span>
             <span className="text-[#8B8BA7] mb-1">/month</span>
           </div>
-          <button
+          <NeonEdgeButton
             onClick={() => navigate("/login?plan=enterprise")}
-            className="w-full py-3 px-4 rounded-md border border-[#1E1E2E] bg-[#16161F] text-white font-bold transition-colors hover:bg-white/[0.02] mb-8"
+            neonColor="amber"
+            fullWidth
+            className="mb-8"
           >
             Get Enterprise
-          </button>
+          </NeonEdgeButton>
           <div className="flex-1 space-y-4">
             {[
               "Everything in Pro",
@@ -275,13 +280,13 @@ export default function Pricing() {
       {/* Bottom CTA */}
       <div className="text-center pb-24 px-4">
         <p className="text-sm text-[#8B8BA7] mb-4">Still not sure? Start with a free scan.</p>
-        <button
+        <NeonEdgeButton
           onClick={() => navigate("/audit")}
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-md bg-[#00D68F] text-[#060A0E] font-bold transition-transform hover:scale-105"
+          neonColor="emerald"
+          size="lg"
         >
-          <img src="/logo.png" alt="" className="w-5 h-5 rounded-sm" />
-          Run Your First Scan
-        </button>
+          Run Your First Scan →
+        </NeonEdgeButton>
       </div>
 
       <Footer />

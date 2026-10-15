@@ -1,7 +1,7 @@
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export type RiskLevel = "clean" | "low" | "medium" | "high" | "critical";
 export type UserPlan = "free" | "pro" | "enterprise";
-export type BillingCycle = "monthly" | "1week";
+export type BillingCycle = "monthly" | "yearly" | "1week";
 
 export interface Finding {
   id: string;

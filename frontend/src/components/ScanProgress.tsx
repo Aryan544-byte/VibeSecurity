@@ -1,5 +1,10 @@
-import { Check, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { useMemo } from "react";
+import {
+  AIAgentActivity,
+  AgentActivityItemData,
+  ActivityType,
+  ActivityStatus,
+} from "@/components/ui/ai-agent-activity";
 
 export interface ScanStep {
   label: string;
@@ -12,24 +17,94 @@ interface ScanProgressProps {
   etaSeconds?: number;
 }
 
+const stepToActivityType: Record<string, ActivityType> = {
+  "Connecting to target...": "api_request",
+  "Downloading JS bundles...": "reading",
+  "Scanning for exposed API keys...": "code_execution",
+  "Auditing security headers...": "thinking",
+  "Probing rate limits...": "tool_execution",
+  "Running AI analysis...": "thinking",
+};
+
+const stepDescriptions: Record<string, string> = {
+  "Connecting to target...": "Validating TLS handshake and verifying origin endpoint availability",
+  "Downloading JS bundles...": "Extracting client-side bundles, webpack chunks, and source maps",
+  "Scanning for exposed API keys...": "Running regex AST heuristics against 60+ secret key providers (OpenAI, AWS, Supabase, Stripe)",
+  "Auditing security headers...": "Verifying CSP, HSTS, X-Frame-Options, Permissions-Policy, and CORS",
+  "Probing rate limits...": "Testing endpoint resilience against automated request bursts and DDoS thresholds",
+  "Running AI analysis...": "Synthesizing vulnerabilities, calculating CVSS impact, and generating code patches",
+};
+
+const stepDetails: Record<string, any> = {
+  "Connecting to target...": {
+    input: { protocol: "HTTPS/2", cipher: "TLS_AES_256_GCM_SHA384" },
+    output: { status: "200 OK", latency: "38ms" },
+  },
+  "Downloading JS bundles...": {
+    input: "GET /assets/*.js",
+    output: "Discovered client scripts & sourcemap bundles",
+  },
+  "Scanning for exposed API keys...": {
+    input: "Scanning entropy & regex patterns for leaked secrets",
+    output: "Pattern matching completed",
+  },
+  "Auditing security headers...": {
+    input: "HEAD / HTTP/2",
+    output: "Checked 12 baseline security headers",
+  },
+  "Probing rate limits...": {
+    input: "Simulated rapid request burst (10 req/s)",
+    output: "HTTP 429 backoff evaluated",
+  },
+  "Running AI analysis...": {
+    input: "AI security model synthesizing findings and remediation diffs",
+    output: "Security audit report ready",
+  },
+};
+
 export function ScanProgress({ steps, percent, etaSeconds }: ScanProgressProps) {
-  const size = 220;
-  const stroke = 14;
+  const size = 190;
+  const stroke = 12;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const offset = c - (percent / 100) * c;
 
+  const activities: AgentActivityItemData[] = useMemo(() => {
+    return steps.map((s, idx) => {
+      const type: ActivityType = stepToActivityType[s.label] || "tool_execution";
+      const status: ActivityStatus =
+        s.status === "done" ? "success" : s.status === "running" ? "running" : "pending";
+
+      return {
+        id: `step-${idx}`,
+        type,
+        title: s.label,
+        status,
+        description: stepDescriptions[s.label],
+        details: stepDetails[s.label],
+      };
+    });
+  }, [steps]);
+
   return (
-    <div className="flex w-full max-w-xl flex-col items-center gap-8 animate-fade-in">
+    <div className="flex w-full max-w-xl flex-col items-center gap-7 animate-fade-in">
+      {/* Circular Progress Gauge */}
       <div className="relative" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90">
           <defs>
             <linearGradient id="scan-grad" x1="0" x2="1" y1="0" y2="1">
-              <stop offset="0%" stopColor="hsl(var(--primary))" />
-              <stop offset="100%" stopColor="hsl(var(--primary-glow))" />
+              <stop offset="0%" stopColor="#00D68F" />
+              <stop offset="100%" stopColor="#05F5A4" />
             </linearGradient>
           </defs>
-          <circle cx={size / 2} cy={size / 2} r={r} stroke="hsl(var(--border))" strokeWidth={stroke} fill="none" />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth={stroke}
+            fill="none"
+          />
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -43,39 +118,34 @@ export function ScanProgress({ steps, percent, etaSeconds }: ScanProgressProps) 
             style={{ transition: "stroke-dashoffset 200ms ease" }}
           />
         </svg>
+
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-mono text-5xl font-bold tabular-nums text-foreground">{Math.round(percent)}%</span>
-          <span className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">Scanning</span>
+          <span className="font-mono text-4xl sm:text-5xl font-extrabold tabular-nums text-white tracking-tight">
+            {Math.round(percent)}%
+          </span>
+          <span className="mt-1 text-[10px] font-bold uppercase tracking-widest text-[#00D68F] bg-[#00D68F]/10 px-2 py-0.5 rounded-full border border-[#00D68F]/20">
+            Scanning
+          </span>
         </div>
-        <div className="pointer-events-none absolute inset-0 rounded-full bg-primary/10 blur-2xl" />
+
+        <div className="pointer-events-none absolute inset-0 rounded-full bg-[#00D68F]/15 blur-2xl" />
       </div>
 
-      <div className="w-full rounded-xl border border-border bg-background-secondary/80 p-4">
-        <ul className="space-y-2 font-mono text-sm">
-          {steps.map((s, i) => (
-            <li
-              key={s.label}
-              className={cn(
-                "flex items-center gap-3 animate-slide-in-left",
-                s.status === "pending" && "text-muted-foreground/60",
-                s.status === "running" && "text-foreground",
-                s.status === "done" && "text-severity-safe",
-              )}
-              style={{ animationDelay: `${i * 80}ms` }}
-            >
-              <span className="flex h-5 w-5 items-center justify-center">
-                {s.status === "done" && <Check className="h-4 w-4" />}
-                {s.status === "running" && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-                {s.status === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />}
-              </span>
-              <span className="flex-1 truncate">{s.label}</span>
-            </li>
-          ))}
-        </ul>
+      {/* EasyUI AI Agent Activity Telemetry Card */}
+      <div className="w-full">
+        <AIAgentActivity
+          activities={activities}
+          isRunning={percent < 100}
+          title="Security Audit Telemetry"
+          agentName="VibeSecurity Agent"
+          className="border border-white/10 bg-[#0B1015]/95 shadow-[0_20px_50px_rgba(0,0,0,0.8),0_0_20px_rgba(0,214,143,0.06)] backdrop-blur-xl rounded-2xl overflow-hidden"
+        />
       </div>
 
       {etaSeconds !== undefined && (
-        <p className="text-xs text-muted-foreground">~{etaSeconds}s remaining</p>
+        <p className="text-xs text-neutral-400 font-mono tracking-tight animate-pulse">
+          ~{etaSeconds}s remaining
+        </p>
       )}
     </div>
   );

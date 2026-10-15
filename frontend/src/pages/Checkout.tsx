@@ -11,6 +11,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 
 import { API_BASE } from "@/lib/api";
 
@@ -31,6 +32,7 @@ const PLANS = {
   enterprise: {
     name: "Enterprise",
     monthly: 19,
+    oneWeek: 9,
     features: [
       "Everything in Pro",
       "Unlimited saved scans",
@@ -155,19 +157,23 @@ export default function Checkout() {
           </div>
 
           {/* Pay button */}
-          <button
+          <NeonEdgeButton
             id="checkout-pay-btn"
             onClick={handleCheckout}
             disabled={stripeLoading}
-            className="flex w-full items-center justify-center gap-2 rounded-md bg-gradient-primary px-4 py-3.5 text-sm font-bold text-primary-foreground shadow-glow transition-transform hover:scale-[1.02] disabled:opacity-60"
+            neonColor={planKey === "enterprise" ? "amber" : "emerald"}
+            fullWidth
+            size="lg"
+            icon={
+              stripeLoading ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              ) : (
+                <CreditCard className="h-4 w-4" />
+              )
+            }
           >
-            {stripeLoading ? (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
-            ) : (
-              <CreditCard className="h-4 w-4" />
-            )}
             Pay ${price} {periodLabel}
-          </button>
+          </NeonEdgeButton>
 
           <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
             <Lock className="h-3 w-3" />

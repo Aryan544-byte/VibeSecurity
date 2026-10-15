@@ -4,6 +4,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { SparklesCore } from "@/components/ui/sparkles-core";
 import Index from "./pages/Index.tsx";
 import Audit from "./pages/Audit.tsx";
 import Dashboard from "./pages/Dashboard.tsx";
@@ -49,11 +50,30 @@ const App = () => {
         <Sonner />
         <BrowserRouter>
           <ScrollToTop />
+          
+          {/* Ambient Cyber Sparkles Background across Every Single Page */}
+          <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden">
+            <SparklesCore
+              id="global-sparkles-ambient"
+              background="transparent"
+              minSize={0.6}
+              maxSize={1.8}
+              particleDensity={28}
+              className="w-full h-full"
+              particleColors={["#00D68F", "#38BDF8", "#FFFFFF"]}
+              speed={0.35}
+              twinkle
+              interactive={false}
+              opacity={0.38}
+            />
+          </div>
+
           <AuthProvider>
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/audit" element={<Audit />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Login />} />
               <Route path="/checkout" element={<Checkout />} />
               <Route path="/auth/callback" element={<AuthCallback />} />
               <Route path="/auth-callback" element={<AuthCallback />} />
