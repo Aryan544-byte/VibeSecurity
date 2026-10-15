@@ -24,9 +24,11 @@ import {
   Bell,
   Radio,
   FileCode2,
+  Mail,
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
+import { sendEmailAlert } from "@/lib/mailer";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
@@ -204,20 +206,46 @@ export default function Dashboard() {
   const [repoInputVal, setRepoInputVal] = useState(lockedRepo);
   const [showThreatFeed, setShowThreatFeed] = useState(true);
 
-  // Live Blocked Threats Incident Feed
-  const [blockedIncidents, setBlockedIncidents] = useState<Array<{
+  // Live Interception Stream Item Definition
+  interface InterceptionItem {
     id: string;
+    type: "malicious" | "safe";
     threat: string;
     repo: string;
     branch: string;
     committer: string;
     time: string;
-    cwe: string;
-  }>>(() => [
-    { id: "INC-8924", threat: "CWE-78: Remote OS Command Injection backdoor in api/auth.ts", repo: "Aryan544-byte/VibeSecurity", branch: "feature-patch-1", committer: "rogue-dev-42", time: "12m ago", cwe: "CWE-78" },
-    { id: "INC-7410", threat: "CWE-89: Unparameterized SQL Query Concatenation in lib/db.ts", repo: "Aryan544-byte/VibeSecurity", branch: "dev-update", committer: "external-pr#14", time: "2h ago", cwe: "CWE-89" },
-    { id: "INC-6102", threat: "CWE-798: Exposed Live OpenAI API Key in src/lib/ai.ts", repo: "Aryan544-byte/VibeSecurity", branch: "quickfix", committer: "bot-sync", time: "Yesterday", cwe: "CWE-798" },
-  ]);
+    cwe?: string;
+  }
+
+  const DEFAULT_STREAM: InterceptionItem[] = [
+    { id: "INC-8924", type: "malicious", threat: "CWE-78: Remote OS Command Injection backdoor in api/auth.ts", repo: "Aryan544-byte/VibeSecurity", branch: "feature-patch-1", committer: "rogue-dev-42", time: "12m ago", cwe: "CWE-78" },
+    { id: "PUSH-4921", type: "safe", threat: "Clean commit: Optimized SQL query index & rate limiting middleware", repo: "Aryan544-byte/VibeSecurity", branch: "main", committer: "Aryan544-byte", time: "45m ago" },
+    { id: "INC-7410", type: "malicious", threat: "CWE-89: Unparameterized SQL Query Concatenation in lib/db.ts", repo: "Aryan544-byte/VibeSecurity", branch: "dev-update", committer: "external-pr#14", time: "2h ago", cwe: "CWE-89" },
+    { id: "PUSH-3310", type: "safe", threat: "Clean commit: Added Resend email alerts & CI/CD workflow security gate", repo: "Aryan544-byte/VibeSecurity", branch: "main", committer: "Aryan544-byte", time: "3h ago" },
+    { id: "INC-6102", type: "malicious", threat: "CWE-798: Exposed Live OpenAI API Key in src/lib/ai.ts", repo: "Aryan544-byte/VibeSecurity", branch: "quickfix", committer: "bot-sync", time: "Yesterday", cwe: "CWE-798" },
+  ];
+
+  // Live Interception Stream Feed (Persisted locally across all pages)
+  const [interceptionStream, setInterceptionStream] = useState<InterceptionItem[]>(() => {
+    try {
+      const raw = localStorage.getItem("vibeguard_interception_stream");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_STREAM;
+  });
+
+  const saveInterceptionStream = (nextStream: InterceptionItem[]) => {
+    setInterceptionStream(nextStream);
+    try {
+      localStorage.setItem("vibeguard_interception_stream", JSON.stringify(nextStream));
+    } catch {}
+  };
+
+  const [streamFilter, setStreamFilter] = useState<"all" | "malicious" | "safe">("all");
 
   // Floating Top-Middle Push Alert State (EasyUI alert format)
   interface PushNotification {
@@ -241,9 +269,10 @@ export default function Dashboard() {
     if (notif.tone === "danger") {
       playCyberAlertSound();
     }
+    // Stays for 10 seconds until auto-dismissed or manually closed
     pushNotificationTimerRef.current = setTimeout(() => {
       setPushNotification(null);
-    }, 7000);
+    }, 10000);
   };
 
   // Real-Time Active Intrusion Alert (High visibility banner at top!)
@@ -318,17 +347,55 @@ export default function Dashboard() {
     toast.success(`Connected repository updated to ${clean}`);
   };
 
+  const handleDeleteStreamItem = (id: string) => {
+    const next = interceptionStream.filter((i) => i.id !== id);
+    saveInterceptionStream(next);
+    toast.success("Stream entry deleted");
+  };
+
+  const handleClearStream = () => {
+    saveInterceptionStream([]);
+    toast.success("Stream feed cleared");
+  };
+
   const simulateSafePush = () => {
     const commitCount = Math.floor(1 + Math.random() * 3);
+    const pushId = `PUSH-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newSafeItem: InterceptionItem = {
+      id: pushId,
+      type: "safe",
+      threat: `Clean code push (${commitCount} commits) — All 30+ AST heuristics passed, zero security issues`,
+      repo: lockedRepo,
+      branch: "main",
+      committer: "Aryan544-byte",
+      time: "Just now",
+    };
+
+    const next = [newSafeItem, ...interceptionStream];
+    saveInterceptionStream(next);
+
     triggerPushAlert({
-      id: `PUSH-${Date.now().toString(36).toUpperCase()}`,
+      id: pushId,
       tone: "success",
       committer: "Aryan544-byte",
       repo: lockedRepo,
       branch: "main",
       title: "Clean Code Push Verified (0 Vulnerabilities)",
-      description: `pushed ${commitCount} commit${commitCount > 1 ? "s" : ""} to main. All 30+ AST security heuristics passed. Push accepted into repository! ✅`,
+      description: `pushed ${commitCount} commit${commitCount > 1 ? "s" : ""} to main. Passed 30+ AST security heuristics. Gate status: Accepted ✅`,
     });
+
+    toast.success(`✅ Clean push verified & saved into stream history!`);
+
+    // Dispatch verified push email notification via Resend
+    sendEmailAlert({
+      to_email: "aryansingh23333@gmail.com",
+      threat: "Clean commit: 0 vulnerabilities detected",
+      repo: lockedRepo,
+      committer: "Aryan544-byte",
+      branch: "main",
+      is_malicious: false
+    }).catch(() => {});
   };
 
   const simulateIntrusionAttack = () => {
@@ -344,8 +411,9 @@ export default function Dashboard() {
     const picked = sampleThreats[Math.floor(Math.random() * sampleThreats.length)];
     const incId = `INC-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const newIncident = {
+    const newIncident: InterceptionItem = {
       id: incId,
+      type: "malicious",
       threat: picked.threat,
       repo: lockedRepo,
       branch: `patch-${Math.floor(10 + Math.random() * 80)}`,
@@ -354,7 +422,8 @@ export default function Dashboard() {
       cwe: picked.cwe,
     };
 
-    setBlockedIncidents((prev) => [newIncident, ...prev]);
+    const next = [newIncident, ...interceptionStream];
+    saveInterceptionStream(next);
 
     setActiveIntrusionAlert({
       id: incId,
@@ -365,7 +434,7 @@ export default function Dashboard() {
       timestamp: "Just now"
     });
 
-    // Also trigger Top-Middle EasyUI Red Alert
+    // Top-Middle EasyUI Red Alert (10s duration)
     triggerPushAlert({
       id: incId,
       tone: "danger",
@@ -380,6 +449,20 @@ export default function Dashboard() {
     toast.error(`🚨 INTRUSION INTERCEPTED: ${picked.cwe} blocked on ${lockedRepo}!`, {
       duration: 6000,
     });
+
+    // Send real Resend email alert to owner
+    sendEmailAlert({
+      to_email: "aryansingh23333@gmail.com",
+      threat: picked.threat,
+      repo: lockedRepo,
+      committer: picked.committer,
+      branch: newIncident.branch,
+      is_malicious: true,
+    }).then((res) => {
+      if (res.success) {
+        toast.info(`📧 Cyber alert email delivered to aryansingh23333@gmail.com via Resend!`, { duration: 5000 });
+      }
+    }).catch(() => {});
   };
 
   const tableData: ScanRow[] = useMemo(() => {
@@ -612,40 +695,44 @@ export default function Dashboard() {
       <NavBar />
       
       {/* FLOATING TOP-MIDDLE GITHUB PUSH ALERT (easyui/alert format) */}
-      <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-[94vw] max-w-lg pointer-events-none">
-        <AnimatePresence>
+      <div className="fixed top-20 md:top-24 left-1/2 -translate-x-1/2 z-[9999] w-[94vw] max-w-xl pointer-events-none">
+        <AnimatePresence mode="wait">
           {pushNotification && (
             <motion.div
               key={pushNotification.id}
-              initial={{ opacity: 0, y: -45, scale: 0.94 }}
+              initial={{ opacity: 0, y: -30, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -25, scale: 0.94 }}
-              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-              className="pointer-events-auto shadow-2xl rounded-[24px]"
+              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              transition={{ duration: 0.28, ease: "easeOut" }}
+              className="pointer-events-auto shadow-[0_20px_60px_rgba(0,0,0,0.8)] rounded-[24px] relative overflow-hidden"
             >
               <Alert
+                key={pushNotification.id}
                 tone={pushNotification.tone}
                 dismissible
                 onDismiss={() => setPushNotification(null)}
                 className={cn(
-                  "backdrop-blur-2xl border-2 transition-all p-4.5 sm:p-5",
+                  "backdrop-blur-2xl border-2 transition-all p-4.5 sm:p-5 pb-6",
                   pushNotification.tone === "success"
-                    ? "bg-[#061811]/95 border-emerald-500/50 shadow-[0_10px_40px_rgba(16,185,129,0.3)] text-emerald-100"
-                    : "bg-[#1E080C]/95 border-red-500/60 shadow-[0_10px_45px_rgba(239,68,68,0.4)] text-red-100"
+                    ? "bg-[#061811]/98 border-emerald-500/60 shadow-[0_10px_40px_rgba(16,185,129,0.35)] text-emerald-100"
+                    : "bg-[#1E080C]/98 border-red-500/70 shadow-[0_10px_45px_rgba(239,68,68,0.45)] text-red-100"
                 )}
               >
-                <div className="min-w-0 pr-1">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                <div className="min-w-0 pr-2">
+                  <div className="flex items-center gap-2 mb-1.5 flex-wrap">
                     <span className={cn(
-                      "text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full border",
+                      "text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full border",
                       pushNotification.tone === "success"
                         ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                        : "bg-red-500/20 text-red-300 border-red-500/40 animate-pulse"
+                        : "bg-red-500/25 text-red-300 border-red-500/50 animate-pulse"
                     )}>
                       {pushNotification.tone === "success" ? "GitHub Push Safe" : "Push Aborted & Blocked"}
                     </span>
-                    <span className="text-[11px] font-mono opacity-70">
+                    <span className="text-[11px] font-mono text-neutral-400">
                       {pushNotification.repo} ({pushNotification.branch})
+                    </span>
+                    <span className="text-[10px] text-neutral-500 ml-auto">
+                      Auto-closes in 10s
                     </span>
                   </div>
 
@@ -663,13 +750,27 @@ export default function Dashboard() {
                     <span className="font-semibold underline decoration-white/20">{pushNotification.committer}</span>{" "}
                     {pushNotification.description}
                     {pushNotification.threat && (
-                      <span className="block mt-2 font-mono font-medium text-[11px] p-2 rounded-xl bg-black/50 border border-red-500/30 text-amber-300">
+                      <span className="block mt-2 font-mono font-medium text-[11px] p-2 rounded-xl bg-black/60 border border-red-500/40 text-amber-300">
                         ⚠️ Threat Payload: {pushNotification.threat}
                       </span>
                     )}
                   </AlertDescription>
                 </div>
               </Alert>
+
+              {/* 10-Second Visual Countdown Progress Bar */}
+              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/40 overflow-hidden">
+                <motion.div
+                  key={`progress-${pushNotification.id}`}
+                  initial={{ width: "100%" }}
+                  animate={{ width: "0%" }}
+                  transition={{ duration: 10, ease: "linear" }}
+                  className={cn(
+                    "h-full",
+                    pushNotification.tone === "success" ? "bg-emerald-400" : "bg-red-500"
+                  )}
+                />
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1085,7 +1186,7 @@ export default function Dashboard() {
               <div className="rounded-xl border border-white/10 bg-black/40 p-4">
                 <p className="text-[11px] text-neutral-400 uppercase tracking-wider font-semibold mb-2">Attacks Intercepted</p>
                 <p className="text-xl font-extrabold text-red-400 flex items-center gap-2">
-                  <span>{blockedIncidents.length} Blocked</span>
+                  <span>{interceptionStream.filter(i => i.type === "malicious").length} Blocked</span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-400 font-semibold">100% Gate Success</span>
                 </p>
                 <p className="text-[11px] text-neutral-500 mt-1">Zero malicious code reached production</p>
@@ -1118,50 +1219,155 @@ export default function Dashboard() {
                   onClick={() => setShowThreatFeed(!showThreatFeed)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <span>Intercepted Threat Feed ({blockedIncidents.length})</span>
+                  <span>Real-Time Stream ({interceptionStream.length})</span>
                   <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", showThreatFeed ? "rotate-180" : "")} />
                 </button>
               </div>
 
-              <div className="text-[11px] text-neutral-500">
-                Live Protection Armed for <span className="text-neutral-300 font-mono">{lockedRepo}</span>
+              <div className="text-[11px] text-neutral-500 flex items-center gap-2">
+                <span>Alerts sent to <span className="text-neutral-300 font-mono">aryansingh23333@gmail.com</span></span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-400 font-bold">
+                  <Mail className="w-3 h-3" /> Resend Active
+                </span>
               </div>
             </div>
 
-            {/* Live Intercepted Threats Feed Table */}
+            {/* Live Intercepted Threats & Safe Pushes Feed Table */}
             {showThreatFeed && (
               <div className="mt-4 pt-4 border-t border-white/10">
-                <div className="text-xs font-bold uppercase tracking-wider text-neutral-400 mb-2.5 flex items-center gap-2">
-                  <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-                  <span>Real-Time Interception Stream</span>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                  <div className="flex items-center gap-2">
+                    <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                      Real-Time Interception Stream
+                    </span>
+                  </div>
+
+                  {/* 2 SECTIONS / TABS: Malicious vs Non-Malicious */}
+                  <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black/60 border border-white/10 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setStreamFilter("all")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer",
+                        streamFilter === "all"
+                          ? "bg-white/15 text-white font-bold"
+                          : "text-neutral-400 hover:text-white"
+                      )}
+                    >
+                      All Events ({interceptionStream.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStreamFilter("malicious")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg font-medium transition-colors flex items-center gap-1.5 cursor-pointer",
+                        streamFilter === "malicious"
+                          ? "bg-red-500/20 text-red-300 font-bold border border-red-500/40"
+                          : "text-neutral-400 hover:text-red-300"
+                      )}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+                      <span>Malicious ({interceptionStream.filter(i => i.type === "malicious").length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStreamFilter("safe")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg font-medium transition-colors flex items-center gap-1.5 cursor-pointer",
+                        streamFilter === "safe"
+                          ? "bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40"
+                          : "text-neutral-400 hover:text-emerald-300"
+                      )}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      <span>Non-Malicious ({interceptionStream.filter(i => i.type === "safe").length})</span>
+                    </button>
+                  </div>
                 </div>
+
                 <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/50">
                   <table className="w-full text-left text-xs font-sans">
                     <thead className="border-b border-white/10 bg-white/5 text-[10px] text-neutral-400 uppercase font-semibold">
                       <tr>
-                        <th className="px-3.5 py-2">Incident ID</th>
-                        <th className="px-3.5 py-2">Threat / Payload</th>
+                        <th className="px-3.5 py-2">Stream ID</th>
+                        <th className="px-3.5 py-2">Category</th>
+                        <th className="px-3.5 py-2">Threat / Commit Details</th>
                         <th className="px-3.5 py-2">Branch / Actor</th>
-                        <th className="px-3.5 py-2">Action Taken</th>
-                        <th className="px-3.5 py-2 text-right">Timestamp</th>
+                        <th className="px-3.5 py-2">Gate Action</th>
+                        <th className="px-3.5 py-2">Timestamp</th>
+                        <th className="px-3.5 py-2 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5 font-mono">
-                      {blockedIncidents.map((inc) => (
-                        <tr key={inc.id} className="hover:bg-white/[0.02] transition-colors">
-                          <td className="px-3.5 py-2.5 text-red-400 font-bold">{inc.id}</td>
-                          <td className="px-3.5 py-2.5 font-sans font-medium text-neutral-200">{inc.threat}</td>
-                          <td className="px-3.5 py-2.5 text-neutral-400 text-[11px]">
-                            {inc.branch} · {inc.committer}
+                      {interceptionStream
+                        .filter((item) => {
+                          if (streamFilter === "malicious") return item.type === "malicious";
+                          if (streamFilter === "safe") return item.type === "safe";
+                          return true;
+                        })
+                        .map((inc) => {
+                          const isMal = inc.type === "malicious";
+                          return (
+                            <tr key={inc.id} className="hover:bg-white/[0.02] transition-colors">
+                              <td className={cn("px-3.5 py-2.5 font-bold", isMal ? "text-red-400" : "text-emerald-400")}>
+                                {inc.id}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-sans">
+                                {isMal ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 border border-red-500/30 text-red-400">
+                                    <XCircle className="w-3 h-3" /> Malicious
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                                    <CheckCircle2 className="w-3 h-3" /> Safe / Clean
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-sans font-medium text-neutral-200 max-w-xs truncate" title={inc.threat}>
+                                {inc.threat}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-neutral-400 text-[11px]">
+                                {inc.branch} · {inc.committer}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                {isMal ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 border border-red-500/30 text-red-400 font-mono">
+                                    Push Rejected (Exit 1)
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono">
+                                    Push Verified (0 Vulns)
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-neutral-500 text-[11px] font-sans">
+                                {inc.time}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-sans">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteStreamItem(inc.id)}
+                                  title="Delete stream record"
+                                  className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      {interceptionStream.filter((item) => {
+                        if (streamFilter === "malicious") return item.type === "malicious";
+                        if (streamFilter === "safe") return item.type === "safe";
+                        return true;
+                      }).length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-xs text-neutral-500 font-sans">
+                            No records in this section. Run a test push above to simulate events!
                           </td>
-                          <td className="px-3.5 py-2.5">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 border border-red-500/30 text-red-400">
-                              <XCircle className="w-3 h-3" /> Push Rejected (Exit 1)
-                            </span>
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right text-neutral-500 text-[11px] font-sans">{inc.time}</td>
                         </tr>
-                      ))}
+                      )}
                     </tbody>
                   </table>
                 </div>

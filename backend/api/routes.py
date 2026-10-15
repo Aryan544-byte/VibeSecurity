@@ -286,3 +286,33 @@ async def full_scan(request: Request, payload: ScanRequest):
     )
 
     return url_result
+
+from utils.mailer import send_resend_email
+from pydantic import BaseModel
+from typing import Optional
+
+class AlertEmailPayload(BaseModel):
+    to_email: Optional[str] = None
+    subject: Optional[str] = None
+    html: Optional[str] = None
+    threat: Optional[str] = None
+    repo: Optional[str] = "Aryan544-byte/VibeSecurity"
+    committer: Optional[str] = "unknown_user"
+    branch: Optional[str] = "main"
+    is_malicious: Optional[bool] = True
+
+@router.post("/alerts/send-email")
+async def send_alert_email_route(payload: AlertEmailPayload):
+    result = await send_resend_email(
+        to_email=payload.to_email,
+        subject=payload.subject,
+        html=payload.html,
+        threat=payload.threat,
+        repo=payload.repo,
+        committer=payload.committer,
+        branch=payload.branch,
+        is_malicious=payload.is_malicious
+    )
+    if not result.get("success"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Failed to send email"))
+    return result
