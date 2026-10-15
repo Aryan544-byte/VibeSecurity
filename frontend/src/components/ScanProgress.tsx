@@ -23,6 +23,7 @@ const stepToActivityType: Record<string, ActivityType> = {
   "Scanning for exposed API keys...": "code_execution",
   "Auditing security headers...": "thinking",
   "Probing rate limits...": "tool_execution",
+  "Running OWASP checks...": "thinking",
   "Running AI analysis...": "thinking",
 };
 
@@ -32,6 +33,7 @@ const stepDescriptions: Record<string, string> = {
   "Scanning for exposed API keys...": "Running regex AST heuristics against 60+ secret key providers (OpenAI, AWS, Supabase, Stripe)",
   "Auditing security headers...": "Verifying CSP, HSTS, X-Frame-Options, Permissions-Policy, and CORS",
   "Probing rate limits...": "Testing endpoint resilience against automated request bursts and DDoS thresholds",
+  "Running OWASP checks...": "Synthesizing vulnerabilities, calculating CVSS impact, and generating security findings",
   "Running AI analysis...": "Synthesizing vulnerabilities, calculating CVSS impact, and generating code patches",
 };
 
@@ -55,6 +57,10 @@ const stepDetails: Record<string, any> = {
   "Probing rate limits...": {
     input: "Simulated rapid request burst (10 req/s)",
     output: "HTTP 429 backoff evaluated",
+  },
+  "Running OWASP checks...": {
+    input: "OWASP Top 10 automated test heuristics",
+    output: "Security assessment synthesized",
   },
   "Running AI analysis...": {
     input: "AI security model synthesizing findings and remediation diffs",
@@ -80,7 +86,7 @@ export function ScanProgress({ steps, percent, etaSeconds }: ScanProgressProps) 
         type,
         title: s.label,
         status,
-        description: stepDescriptions[s.label],
+        description: stepDescriptions[s.label] || `Executing ${s.label.replace(/\.+$/, "")}...`,
         details: stepDetails[s.label],
       };
     });

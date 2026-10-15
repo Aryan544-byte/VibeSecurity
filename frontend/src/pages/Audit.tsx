@@ -323,16 +323,22 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   useEffect(() => () => { if (intervalRef.current) window.clearInterval(intervalRef.current); }, []);
 
   const startProgressSimulation = (stepsList: ScanStep[]) => {
-    setSteps(stepsList.map((s) => ({ ...s, status: "pending" })));
-    setPercent(0);
-    setEta(40);
+    if (intervalRef.current) {
+      window.clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    const initialSteps = stepsList.map((s, i) =>
+      i === 0 ? { ...s, status: "running" as const } : { ...s, status: "pending" as const }
+    );
+    setSteps(initialSteps);
+    setPercent(2);
+    setEta(35);
     let stepIdx = 0;
-    let p = 0;
-    setSteps((curr) => curr.map((s, i) => (i === 0 ? { ...s, status: "running" } : s)));
+    let p = 2;
     intervalRef.current = window.setInterval(() => {
-      p = Math.min(95, p + Math.random() * 4 + 1);
+      p = Math.min(95, p + Math.random() * 4 + 1.5);
       setPercent(p);
-      setEta(Math.max(1, Math.round((100 - p) * 0.4)));
+      setEta(Math.max(1, Math.round((100 - p) * 0.35)));
       const targetStep = Math.min(stepsList.length - 1, Math.floor((p / 100) * stepsList.length));
       if (targetStep > stepIdx) {
         stepIdx = targetStep;
@@ -344,12 +350,19 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
           })
         );
       }
-    }, 250);
+    }, 200);
   };
 
   const stopProgressSimulation = (success: boolean) => {
-    if (intervalRef.current) { window.clearInterval(intervalRef.current); intervalRef.current = null; }
-    if (success) { setSteps((curr) => curr.map((s) => ({ ...s, status: "done" }))); setPercent(100); }
+    if (intervalRef.current) {
+      window.clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    if (success) {
+      setSteps((curr) => curr.map((s) => ({ ...s, status: "done" })));
+      setPercent(100);
+      setEta(0);
+    }
   };
 
   const handleSendMessage = async (content: string) => {
@@ -409,11 +422,6 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
         content: isCodeTab
           ? `🔍 Analyzing your code snippet for security vulnerabilities...`
           : `🔍 Scanning **${cleanUrl}** — running ${category.label.toLowerCase()} checks...`,
-        customComponent: (
-          <div className="mt-4 p-4 rounded-[18px] border border-white/10 bg-[#060A0E] shadow-inner">
-            <ScanProgress steps={category.steps.map((s) => ({ ...s, status: "pending" }))} percent={0} etaSeconds={40} />
-          </div>
-        ),
       },
     ]);
 
@@ -484,13 +492,36 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   };
 
   const handleResetChat = () => {
+    if (intervalRef.current) {
+      window.clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
     setScanState("idle");
+    setPercent(0);
+    setEta(undefined);
+    setSteps(category.steps);
     setMessages(makeWelcomeMessages());
   };
 
+  const renderedMessages = useMemo(() => {
+    return messages.map((m) => {
+      if (m.id === "msg-active-scan") {
+        return {
+          ...m,
+          customComponent: (
+            <div className="mt-4 p-4 rounded-[18px] border border-white/10 bg-[#060A0E] shadow-inner">
+              <ScanProgress steps={steps} percent={percent} etaSeconds={eta} />
+            </div>
+          ),
+        };
+      }
+      return m;
+    });
+  }, [messages, steps, percent, eta]);
+
   return (
     <Chat
-      messages={messages}
+      messages={renderedMessages}
       onSendMessage={handleSendMessage}
       isGenerating={scanState === "scanning"}
       headerTitle={category.label}
