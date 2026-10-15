@@ -654,7 +654,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       </AnimatePresence>
 
       {/* Input Enclosure */}
-      <div className="relative rounded-xl border border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/60 p-1.5 sm:p-2 focus-within:border-neutral-400 dark:focus-within:border-neutral-600 transition-colors shadow-xs">
+      <div className="relative rounded-2xl border border-neutral-200/80 dark:border-white/10 bg-neutral-50/60 dark:bg-[#0E141B] p-2 sm:p-2.5 focus-within:border-emerald-500/50 transition-colors shadow-xs">
         <textarea
           ref={textareaRef}
           value={input}
@@ -662,7 +662,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           rows={1}
-          className="w-full resize-none bg-transparent px-2 py-1 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none font-sans max-h-40 leading-relaxed"
+          style={{ boxShadow: 'none', outline: 'none', border: 'none' }}
+          className="w-full resize-none bg-transparent px-2 py-1 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-0 focus:shadow-none focus:border-none border-none outline-none shadow-none font-sans max-h-40 leading-relaxed"
         />
 
         {/* Toolbar & Send Button */}
