@@ -29,6 +29,7 @@ import {
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { sendEmailAlert } from "@/lib/mailer";
+import { supabase } from "@/lib/supabase";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
@@ -246,6 +247,8 @@ export default function Dashboard() {
   };
 
   const [streamFilter, setStreamFilter] = useState<"all" | "malicious" | "safe">("all");
+  const [isRealtimeSynced, setIsRealtimeSynced] = useState(false);
+  const realtimeChannelRef = useRef<any>(null);
 
   // Floating Top-Middle Push Alert State (EasyUI alert format)
   interface PushNotification {
@@ -284,6 +287,110 @@ export default function Dashboard() {
     committer: string;
     timestamp: string;
   } | null>(null);
+
+  // Cross-Device Supabase Realtime WebSocket synchronization (Mobile ⇄ PC)
+  useEffect(() => {
+    const channel = supabase.channel("vibeguard_live_interceptions", {
+      config: {
+        broadcast: { self: false },
+      },
+    });
+
+    channel
+      .on("broadcast", { event: "live_incident" }, (eventPayload) => {
+        const item = eventPayload.payload as InterceptionItem;
+        if (!item || !item.id) return;
+
+        setInterceptionStream((prev) => {
+          if (prev.some((p) => p.id === item.id)) return prev;
+          const next = [item, ...prev];
+          try {
+            localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+
+        if (item.type === "malicious") {
+          playCyberAlertSound();
+          setActiveIntrusionAlert({
+            id: item.id,
+            repo: item.repo,
+            branch: item.branch,
+            threat: item.threat,
+            committer: item.committer,
+            timestamp: "Just now (Synced)",
+          });
+          triggerPushAlert({
+            id: item.id,
+            tone: "danger",
+            committer: item.committer,
+            repo: item.repo,
+            branch: item.branch,
+            title: "🚨 Remote Push Aborted — Intrusion Intercepted in Realtime!",
+            threat: item.threat,
+            description: `[Cross-Device Realtime] Malicious push attempted on ${item.repo} by ${item.committer}. VibeGuard Shield rejected it!`,
+          });
+          toast.error(`🚨 [REALTIME ALERT] Intrusion intercepted on ${item.repo}!`, { duration: 8000 });
+        } else {
+          triggerPushAlert({
+            id: item.id,
+            tone: "success",
+            committer: item.committer,
+            repo: item.repo,
+            branch: item.branch,
+            title: "✅ Clean Push Verified in Realtime",
+            description: `[Cross-Device Realtime] ${item.committer} pushed to ${item.repo} (${item.branch}). Passed 30+ AST heuristics.`,
+          });
+          toast.success(`✅ [REALTIME SYNC] Clean push verified on ${item.repo}!`);
+        }
+      })
+      .on("broadcast", { event: "delete_incident" }, (eventPayload) => {
+        const id = eventPayload?.payload?.id;
+        if (!id) return;
+        setInterceptionStream((prev) => {
+          const next = prev.filter((p) => p.id !== id);
+          try {
+            localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+      })
+      .on("broadcast", { event: "clear_stream" }, () => {
+        setInterceptionStream([]);
+        try {
+          localStorage.removeItem("vibeguard_interception_stream");
+        } catch {}
+        setActiveIntrusionAlert(null);
+      })
+      .on("broadcast", { event: "toggle_shield" }, (eventPayload) => {
+        const { isLocked, repo } = eventPayload?.payload || {};
+        if (typeof isLocked === "boolean") {
+          setIsRepoLocked(isLocked);
+          try {
+            localStorage.setItem("vibeguard_shield_locked", String(isLocked));
+          } catch {}
+        }
+        if (repo) {
+          setLockedRepo(repo);
+          try {
+            localStorage.setItem("vibeguard_locked_repo", repo);
+          } catch {}
+        }
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          setIsRealtimeSynced(true);
+        } else {
+          setIsRealtimeSynced(false);
+        }
+      });
+
+    realtimeChannelRef.current = channel;
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   // Scans history state (persisted locally so anyone can add, view, and delete records!)
   const [localScans, setLocalScans] = useState<ScanRow[]>(() => {
@@ -330,6 +437,13 @@ export default function Dashboard() {
     const nextState = !isRepoLocked;
     setIsRepoLocked(nextState);
     localStorage.setItem("vibeguard_shield_locked", String(nextState));
+    if (realtimeChannelRef.current) {
+      realtimeChannelRef.current.send({
+        type: "broadcast",
+        event: "toggle_shield",
+        payload: { isLocked: nextState, repo: lockedRepo },
+      }).catch(() => {});
+    }
     if (nextState) {
       playCyberAlertSound();
       toast.success(`🔒 Repository Shield Armed! ${lockedRepo} is now locked against malicious code & backdoors.`);
@@ -344,17 +458,38 @@ export default function Dashboard() {
     setLockedRepo(clean);
     localStorage.setItem("vibeguard_locked_repo", clean);
     setIsEditingRepo(false);
+    if (realtimeChannelRef.current) {
+      realtimeChannelRef.current.send({
+        type: "broadcast",
+        event: "toggle_shield",
+        payload: { isLocked: isRepoLocked, repo: clean },
+      }).catch(() => {});
+    }
     toast.success(`Connected repository updated to ${clean}`);
   };
 
   const handleDeleteStreamItem = (id: string) => {
     const next = interceptionStream.filter((i) => i.id !== id);
     saveInterceptionStream(next);
+    if (realtimeChannelRef.current) {
+      realtimeChannelRef.current.send({
+        type: "broadcast",
+        event: "delete_incident",
+        payload: { id },
+      }).catch(() => {});
+    }
     toast.success("Stream entry deleted");
   };
 
   const handleClearStream = () => {
     saveInterceptionStream([]);
+    if (realtimeChannelRef.current) {
+      realtimeChannelRef.current.send({
+        type: "broadcast",
+        event: "clear_stream",
+        payload: {},
+      }).catch(() => {});
+    }
     toast.success("Stream feed cleared");
   };
 
@@ -386,6 +521,15 @@ export default function Dashboard() {
     });
 
     toast.success(`✅ Clean push verified & saved into stream history!`);
+
+    // Broadcast in real-time to other connected devices (e.g., PC if triggered from Mobile)
+    if (realtimeChannelRef.current) {
+      realtimeChannelRef.current.send({
+        type: "broadcast",
+        event: "live_incident",
+        payload: newSafeItem,
+      }).catch(() => {});
+    }
 
     // Dispatch verified push email notification via Resend
     sendEmailAlert({
@@ -449,6 +593,15 @@ export default function Dashboard() {
     toast.error(`🚨 INTRUSION INTERCEPTED: ${picked.cwe} blocked on ${lockedRepo}!`, {
       duration: 6000,
     });
+
+    // Broadcast in real-time to other connected devices (e.g., PC if triggered from Mobile)
+    if (realtimeChannelRef.current) {
+      realtimeChannelRef.current.send({
+        type: "broadcast",
+        event: "live_incident",
+        payload: newIncident,
+      }).catch(() => {});
+    }
 
     // Send real Resend email alert to owner
     sendEmailAlert({
@@ -647,7 +800,7 @@ export default function Dashboard() {
 
   if (!isPro) {
     return (
-      <div className="min-h-screen bg-[#060A0E]/95 text-foreground flex flex-col font-sans">
+      <div className="min-h-screen bg-[#060A0E]/95 text-foreground flex flex-col font-sans relative z-10 isolate">
         <NavBar />
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fade-in-up relative z-10">
           <div className="mb-6 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full shadow-glow">
@@ -691,7 +844,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans">
+    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans relative z-10 isolate">
       <NavBar />
       
       {/* FLOATING TOP-MIDDLE GITHUB PUSH ALERT (easyui/alert format) */}
@@ -1236,11 +1389,20 @@ export default function Dashboard() {
             {showThreatFeed && (
               <div className="mt-4 pt-4 border-t border-white/10">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-2">
-                    <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-neutral-300">
-                      Real-Time Interception Stream
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                        Real-Time Interception Stream
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-emerald-500/10 border-emerald-500/30 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.15)]">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                      </span>
+                      <span>{isRealtimeSynced ? "Cloud Realtime Synced (Mobile ⇄ PC)" : "Connecting Realtime..."}</span>
+                    </div>
                   </div>
 
                   {/* 2 SECTIONS / TABS: Malicious vs Non-Malicious */}

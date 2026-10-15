@@ -52,27 +52,24 @@ const App = () => {
         <BrowserRouter>
           <ScrollToTop />
 
-          {/* Global Star Field — vivid twinkling stars visible on every page */}
-          <StarBackground />
-
-          {/* Ambient Cyber Sparkles — EasyUI mixed shapes & attract cursor dynamics */}
-          <div className="fixed inset-0 pointer-events-none z-[1] overflow-hidden">
+          {/* Ambient Cyber Sparkles — subtle low-density mixed stars strictly behind content */}
+          <div className="fixed inset-0 pointer-events-none -z-50 overflow-hidden">
             <SparklesCore
               id="global-sparkles-ambient"
               background="transparent"
-              minSize={0.8}
-              maxSize={2.8}
-              particleDensity={110}
+              minSize={0.4}
+              maxSize={1.5}
+              particleDensity={8}
               particleShape="mixed"
               cursorMode="attract"
-              cursorRadius={180}
+              cursorRadius={140}
               className="w-full h-full"
               particleColors={["#FFFFFF", "#F8FAFC", "#E2E8F0", "#38BDF8", "#00D68F"]}
-              speed={0.6}
+              speed={0.35}
               twinkle
-              twinkleSpeed={1.2}
+              twinkleSpeed={0.8}
               interactive={true}
-              opacity={0.85}
+              opacity={0.45}
             />
           </div>
 

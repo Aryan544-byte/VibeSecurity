@@ -86,20 +86,20 @@ const Index = () => {
           <SparklesCore
             id="hero-easyui-sparkles"
             background="transparent"
-            minSize={0.8}
-            maxSize={3.0}
-            particleDensity={110}
+            minSize={0.4}
+            maxSize={1.6}
+            particleDensity={8}
             particleShape="mixed"
             cursorMode="attract"
-            cursorRadius={190}
-            speed={0.8}
+            cursorRadius={170}
+            speed={0.4}
             twinkle
-            twinkleSpeed={1.2}
+            twinkleSpeed={0.8}
             interactive={true}
             particleColor="#FFFFFF"
             particleColors={["#FFFFFF", "#F8FAFC", "#E2E8F0", "#38BDF8", "#00D68F"]}
             className="w-full h-full"
-            opacity={0.95}
+            opacity={0.45}
           />
         </div>
         
