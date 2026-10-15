@@ -39,7 +39,7 @@ export default function Pricing() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans relative">
+    <div className="min-h-screen bg-transparent text-foreground font-sans relative z-10">
       <NavBar />
 
       {/* Header Section */}
@@ -62,7 +62,7 @@ export default function Pricing() {
       {/* Pricing Cards */}
       <div className="max-w-6xl mx-auto px-4 grid lg:grid-cols-3 gap-8 mb-24 relative z-10">
         {/* Free Plan */}
-        <div className="rounded-[28px] border border-[#1E1E2E] bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm transition-all duration-300 hover:border-white/20 hover:shadow-[0_0_24px_-8px_rgba(255,255,255,0.1)]">
+        <div className="rounded-[28px] border border-[#1E1E2E] bg-[#111118]/95 p-8 flex flex-col backdrop-blur-md transition-all duration-300 hover:border-white/20 hover:shadow-[0_0_24px_-8px_rgba(255,255,255,0.1)]">
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-white mb-2">Free</h2>
             <p className="text-sm text-[#8B8BA7]">

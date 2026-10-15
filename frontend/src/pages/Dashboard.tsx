@@ -800,7 +800,7 @@ export default function Dashboard() {
 
   if (!isPro) {
     return (
-      <div className="min-h-screen bg-[#060A0E]/95 text-foreground flex flex-col font-sans relative z-10 isolate">
+      <div className="min-h-screen bg-transparent text-foreground flex flex-col font-sans relative z-10">
         <NavBar />
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fade-in-up relative z-10">
           <div className="mb-6 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full shadow-glow">
@@ -844,7 +844,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans relative z-10 isolate">
+    <div className="min-h-screen bg-transparent text-foreground font-sans relative z-10">
       <NavBar />
       
       {/* FLOATING TOP-MIDDLE GITHUB PUSH ALERT (easyui/alert format) */}
@@ -1049,9 +1049,9 @@ export default function Dashboard() {
           </AnimatePresence>
 
           {/* 4 STATS CARDS */}
-          <div className="mb-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4 relative z-10">
             {/* Total Scans */}
-            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-sm">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/95 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-md relative z-10">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 TOTAL SCANS
                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -1065,7 +1065,7 @@ export default function Dashboard() {
             </div>
             
             {/* Avg Risk Score */}
-            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-sm">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/95 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-md relative z-10">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 AVG RISK SCORE
                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -1079,7 +1079,7 @@ export default function Dashboard() {
             </div>
 
             {/* Critical Issues */}
-            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-severity-critical/40 hover:shadow-[0_0_20px_-8px_rgba(255,71,87,0.2)] backdrop-blur-sm">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/95 p-5 transition-all duration-300 hover:border-severity-critical/40 hover:shadow-[0_0_20px_-8px_rgba(255,71,87,0.2)] backdrop-blur-md relative z-10">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 CRITICAL ISSUES
                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-severity-critical/10 text-severity-critical">
@@ -1093,7 +1093,7 @@ export default function Dashboard() {
             </div>
 
             {/* Avg Duration */}
-            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-sm">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/95 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-md relative z-10">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 AVG DURATION
                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -1108,9 +1108,9 @@ export default function Dashboard() {
           </div>
 
           {/* MIDDLE ROW: Trend & Posture */}
-          <div className="mb-6 grid gap-6 lg:grid-cols-3">
+          <div className="mb-6 grid gap-6 lg:grid-cols-3 relative z-10">
             {/* Line Chart */}
-            <div className="flex flex-col rounded-[20px] border border-border bg-[#111118]/80 p-6 lg:col-span-2 backdrop-blur-sm">
+            <div className="flex flex-col rounded-[20px] border border-border bg-[#111118]/95 p-6 lg:col-span-2 backdrop-blur-md relative z-10">
               <h3 className="text-sm font-bold">Risk Score Trend</h3>
               <p className="text-xs text-muted-foreground">Last {trendData.length} scans / 7 days</p>
               <div className="mt-6 h-[250px] w-full">
@@ -1149,7 +1149,7 @@ export default function Dashboard() {
             </div>
 
             {/* Donut Chart */}
-            <div className="flex flex-col items-center justify-center rounded-[20px] border border-border bg-[#111118]/80 p-6 backdrop-blur-sm">
+            <div className="flex flex-col items-center justify-center rounded-[20px] border border-border bg-[#111118]/95 p-6 backdrop-blur-md relative z-10">
               <div className="w-full text-left">
                 <h3 className="text-sm font-bold">Current Posture</h3>
               </div>
