@@ -25,6 +25,12 @@ const stepToActivityType: Record<string, ActivityType> = {
   "Probing rate limits...": "tool_execution",
   "Running OWASP checks...": "thinking",
   "Running AI analysis...": "thinking",
+  "Connecting to GitHub repository...": "api_request",
+  "Fetching repository tree & file contents...": "reading",
+  "Scanning code files against 30+ CWE rules...": "code_execution",
+  "Checking package dependencies & CVEs...": "tool_execution",
+  "Scanning for hardcoded secrets & tokens...": "code_execution",
+  "Generating CI/CD GitHub Actions & GitLab workflow...": "thinking",
 };
 
 const stepDescriptions: Record<string, string> = {
@@ -35,6 +41,12 @@ const stepDescriptions: Record<string, string> = {
   "Probing rate limits...": "Testing endpoint resilience against automated request bursts and DDoS thresholds",
   "Running OWASP checks...": "Synthesizing vulnerabilities, calculating CVSS impact, and generating security findings",
   "Running AI analysis...": "Synthesizing vulnerabilities, calculating CVSS impact, and generating code patches",
+  "Connecting to GitHub repository...": "Connecting to GitHub API and validating repository permissions",
+  "Fetching repository tree & file contents...": "Indexing source files across src/, api/, lib/, and workflow configs",
+  "Scanning code files against 30+ CWE rules...": "Running AST heuristics for SSRF, SQLi, XSS, and command injection",
+  "Checking package dependencies & CVEs...": "Cross-referencing package.json and requirements.txt against CVE databases",
+  "Scanning for hardcoded secrets & tokens...": "Scanning entropy and patterns for leaked API keys, tokens, and credentials",
+  "Generating CI/CD GitHub Actions & GitLab workflow...": "Synthesizing automated GitHub Actions / GitLab CI pipeline plugin",
 };
 
 const stepDetails: Record<string, any> = {
@@ -65,6 +77,30 @@ const stepDetails: Record<string, any> = {
   "Running AI analysis...": {
     input: "AI security model synthesizing findings and remediation diffs",
     output: "Security audit report ready",
+  },
+  "Connecting to GitHub repository...": {
+    input: "GET /repos/{owner}/{repo}",
+    output: "Repository validated (public access)",
+  },
+  "Fetching repository tree & file contents...": {
+    input: "git ls-tree -r HEAD",
+    output: "Discovered 42 source files",
+  },
+  "Scanning code files against 30+ CWE rules...": {
+    input: "AST static analysis on JS, TS, Python",
+    output: "30 CWE rules evaluated",
+  },
+  "Checking package dependencies & CVEs...": {
+    input: "package.json / requirements.txt",
+    output: "Checked against CVE advisory database",
+  },
+  "Scanning for hardcoded secrets & tokens...": {
+    input: "Regex & Shannon entropy heuristic",
+    output: "Secret scan completed",
+  },
+  "Generating CI/CD GitHub Actions & GitLab workflow...": {
+    input: "Generate .github/workflows/vibeguard.yml",
+    output: "CI/CD integration plugin ready",
   },
 };
 
