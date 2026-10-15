@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 import { 
   Shield, 
   KeyRound, 
@@ -67,6 +68,7 @@ const features = [
 const Index = () => {
   const heroRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   useEffect(() => {
     if (window.location.hash.includes("access_token=")) {
@@ -145,20 +147,24 @@ const Index = () => {
             >
               Start Your First Scan →
             </NeonEdgeButton>
-            <Link
-              to="/login"
-              className="flex h-12 items-center justify-center gap-2 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-8 text-sm font-bold text-white backdrop-blur-md transition-all duration-300 hover:bg-emerald-500/25 hover:border-emerald-400 hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(0,214,143,0.3)] cursor-pointer"
-            >
-              <LogIn className="h-4 w-4 text-emerald-400" />
-              <span>Log In / Sign In →</span>
-            </Link>
+            {!user && (
+              <Link
+                to="/login"
+                className="flex h-12 items-center justify-center gap-2 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-8 text-sm font-bold text-white backdrop-blur-md transition-all duration-300 hover:bg-emerald-500/25 hover:border-emerald-400 hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(0,214,143,0.3)] cursor-pointer"
+              >
+                <LogIn className="h-4 w-4 text-emerald-400" />
+                <span>Log In / Sign In →</span>
+              </Link>
+            )}
           </div>
-          <p className="mt-4 text-sm text-[#8B8BA7]">
-            Already have an account?{" "}
-            <Link to="/login" className="text-emerald-400 font-bold hover:underline inline-flex items-center gap-1">
-              Log in here →
-            </Link>
-          </p>
+          {!user && (
+            <p className="mt-4 text-sm text-[#8B8BA7]">
+              Already have an account?{" "}
+              <Link to="/login" className="text-emerald-400 font-bold hover:underline inline-flex items-center gap-1">
+                Log in here →
+              </Link>
+            </p>
+          )}
         </div>
 
         {/* Scroll indicator */}
