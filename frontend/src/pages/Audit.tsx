@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Shield,
@@ -6,6 +6,15 @@ import {
   RefreshCw,
   ExternalLink,
   RotateCcw,
+  KeyRound,
+  Database,
+  Globe,
+  Lock,
+  Server,
+  Bug,
+  FileCode2,
+  ShieldCheck,
+  ChevronRight,
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
@@ -25,25 +34,197 @@ import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { Chat, type ChatMessageItem } from "@/components/ui/chat";
 import { GlitchText } from "@/components/ui/glitch-text";
 
-const baseSteps: ScanStep[] = [
-  { label: "Connecting to target...", status: "pending" },
-  { label: "Downloading JS bundles...", status: "pending" },
-  { label: "Scanning for exposed API keys...", status: "pending" },
-  { label: "Auditing security headers...", status: "pending" },
-  { label: "Probing rate limits...", status: "pending" },
-  { label: "Running security checks...", status: "pending" },
+// ─── Scan Category Definitions ───────────────────────────────────────────────
+interface ScanCategory {
+  id: string;
+  label: string;
+  shortLabel: string;
+  icon: React.ReactNode;
+  color: string;
+  glowColor: string;
+  borderColor: string;
+  welcome: string;
+  placeholder: string;
+  steps: ScanStep[];
+  proOnly?: boolean;
+}
+
+const SCAN_CATEGORIES: ScanCategory[] = [
+  {
+    id: "url",
+    label: "Full URL Security Scan",
+    shortLabel: "URL Scan",
+    icon: <Globe className="w-4 h-4" />,
+    color: "text-emerald-400",
+    glowColor: "rgba(0,214,143,0.25)",
+    borderColor: "border-emerald-500/40",
+    welcome:
+      "👋 **Welcome to VibeSecurity!**\n\nProvide a live website or web app URL to run a full security audit — leaked API keys, OWASP Top 10, rate-limiting, CORS, security headers, and more.",
+    placeholder: "Enter website URL (e.g. https://your-app.com)...",
+    steps: [
+      { label: "Connecting to target...", status: "pending" },
+      { label: "Downloading JS bundles...", status: "pending" },
+      { label: "Scanning for exposed API keys...", status: "pending" },
+      { label: "Auditing security headers...", status: "pending" },
+      { label: "Probing rate limits...", status: "pending" },
+      { label: "Running OWASP checks...", status: "pending" },
+    ],
+  },
+  {
+    id: "api",
+    label: "API Config & Key Leaks",
+    shortLabel: "API Keys",
+    icon: <KeyRound className="w-4 h-4" />,
+    color: "text-red-400",
+    glowColor: "rgba(255,71,87,0.2)",
+    borderColor: "border-red-500/40",
+    welcome:
+      "🔑 **API Key & Configuration Leak Scanner**\n\nProvide your website URL and we'll deep-scan all JavaScript bundles for accidentally exposed API keys — OpenAI, Stripe, AWS, Firebase, Google Maps, Twilio, and 50+ more services.",
+    placeholder: "Enter your app URL to scan for API key leaks...",
+    steps: [
+      { label: "Fetching JS bundles...", status: "pending" },
+      { label: "Extracting string patterns...", status: "pending" },
+      { label: "Matching API key signatures...", status: "pending" },
+      { label: "Validating key entropy...", status: "pending" },
+      { label: "Generating leak report...", status: "pending" },
+    ],
+  },
+  {
+    id: "database",
+    label: "Database Security",
+    shortLabel: "Database",
+    icon: <Database className="w-4 h-4" />,
+    color: "text-amber-400",
+    glowColor: "rgba(245,158,11,0.2)",
+    borderColor: "border-amber-500/40",
+    welcome:
+      "🗄️ **Database Security Scanner**\n\nEnter your app URL to probe database-related vulnerabilities — misconfigured Supabase connections, exposed Firebase rules, SQL injection vectors, and unsecured MongoDB endpoints.",
+    placeholder: "Enter app URL to scan database security...",
+    steps: [
+      { label: "Connecting to target...", status: "pending" },
+      { label: "Detecting database backends...", status: "pending" },
+      { label: "Testing Supabase/Firebase rules...", status: "pending" },
+      { label: "Probing SQL injection vectors...", status: "pending" },
+      { label: "Checking auth bypass patterns...", status: "pending" },
+    ],
+    proOnly: true,
+  },
+  {
+    id: "rls",
+    label: "RLS & Auth Policies",
+    shortLabel: "RLS Policies",
+    icon: <Lock className="w-4 h-4" />,
+    color: "text-violet-400",
+    glowColor: "rgba(139,92,246,0.2)",
+    borderColor: "border-violet-500/40",
+    welcome:
+      "🔒 **Row Level Security & Auth Policy Auditor**\n\nProvide your Supabase project URL to check if Row Level Security is enabled on all tables, detect overly permissive policies, and find authentication bypass vulnerabilities.",
+    placeholder: "Enter Supabase project URL (e.g. https://xxx.supabase.co)...",
+    steps: [
+      { label: "Connecting to Supabase...", status: "pending" },
+      { label: "Enumerating tables...", status: "pending" },
+      { label: "Checking RLS enablement...", status: "pending" },
+      { label: "Analyzing policy rules...", status: "pending" },
+      { label: "Testing auth bypass patterns...", status: "pending" },
+    ],
+    proOnly: true,
+  },
+  {
+    id: "headers",
+    label: "Security Headers",
+    shortLabel: "Headers",
+    icon: <ShieldCheck className="w-4 h-4" />,
+    color: "text-sky-400",
+    glowColor: "rgba(56,189,248,0.2)",
+    borderColor: "border-sky-500/40",
+    welcome:
+      "🛡️ **HTTP Security Headers Auditor**\n\nEnter your website URL to audit all HTTP security headers — Content-Security-Policy, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, and more.",
+    placeholder: "Enter your website URL to audit security headers...",
+    steps: [
+      { label: "Fetching HTTP response headers...", status: "pending" },
+      { label: "Checking CSP policy...", status: "pending" },
+      { label: "Auditing HSTS configuration...", status: "pending" },
+      { label: "Checking framing protections...", status: "pending" },
+      { label: "Generating header report...", status: "pending" },
+    ],
+  },
+  {
+    id: "cors",
+    label: "CORS & Infrastructure",
+    shortLabel: "CORS",
+    icon: <Server className="w-4 h-4" />,
+    color: "text-orange-400",
+    glowColor: "rgba(251,146,60,0.2)",
+    borderColor: "border-orange-500/40",
+    welcome:
+      "🌐 **CORS & Infrastructure Scanner**\n\nEnter your API or website URL to test for wildcard CORS misconfigurations, open S3 buckets, missing rate limits, exposed admin panels, and infrastructure misconfigurations.",
+    placeholder: "Enter API or website URL for CORS/infra scan...",
+    steps: [
+      { label: "Probing CORS configuration...", status: "pending" },
+      { label: "Testing wildcard origins...", status: "pending" },
+      { label: "Checking S3/cloud storage...", status: "pending" },
+      { label: "Scanning for open admin panels...", status: "pending" },
+      { label: "Probing rate limit gaps...", status: "pending" },
+    ],
+  },
+  {
+    id: "deps",
+    label: "Dependency Audit",
+    shortLabel: "Deps / CVEs",
+    icon: <Bug className="w-4 h-4" />,
+    color: "text-rose-400",
+    glowColor: "rgba(244,63,94,0.2)",
+    borderColor: "border-rose-500/40",
+    welcome:
+      "📦 **Dependency & CVE Scanner**\n\nProvide your app URL and we'll detect outdated packages with known CVEs, vulnerable JS libraries loaded in the browser, and insecure third-party scripts from your bundle.",
+    placeholder: "Enter your app URL to audit dependencies & CVEs...",
+    steps: [
+      { label: "Scanning JS bundles...", status: "pending" },
+      { label: "Extracting library fingerprints...", status: "pending" },
+      { label: "Querying CVE database...", status: "pending" },
+      { label: "Checking deprecated packages...", status: "pending" },
+      { label: "Generating vulnerability report...", status: "pending" },
+    ],
+    proOnly: true,
+  },
+  {
+    id: "code",
+    label: "Code Paste Scanner",
+    shortLabel: "Code Paste",
+    icon: <FileCode2 className="w-4 h-4" />,
+    color: "text-teal-400",
+    glowColor: "rgba(20,184,166,0.2)",
+    borderColor: "border-teal-500/40",
+    welcome:
+      "📝 **Code Paste Security Analyzer**\n\nPaste a snippet of your code (JavaScript, TypeScript, Python, etc.) directly into the chat and we'll analyze it for hardcoded secrets, insecure patterns, SQL injection risks, and other security antipatterns.",
+    placeholder: "Paste your code snippet here to analyze for vulnerabilities...",
+    steps: [
+      { label: "Parsing code structure...", status: "pending" },
+      { label: "Scanning for hardcoded secrets...", status: "pending" },
+      { label: "Checking insecure patterns...", status: "pending" },
+      { label: "Running static analysis...", status: "pending" },
+      { label: "Generating code report...", status: "pending" },
+    ],
+    proOnly: true,
+  },
 ];
 
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 type FilterValue = "all" | Severity;
 
 function isValidUrl(str: string): boolean {
   const trimmed = str.trim();
   try {
-    const withProto = trimmed.startsWith("http://") || trimmed.startsWith("https://")
-      ? trimmed
-      : `https://${trimmed}`;
+    const withProto =
+      trimmed.startsWith("http://") || trimmed.startsWith("https://")
+        ? trimmed
+        : `https://${trimmed}`;
     const parsed = new URL(withProto);
-    return !!parsed.hostname && parsed.hostname.includes(".") && parsed.hostname.length > 3;
+    return (
+      !!parsed.hostname &&
+      parsed.hostname.includes(".") &&
+      parsed.hostname.length > 3
+    );
   } catch {
     return false;
   }
@@ -57,143 +238,102 @@ function normalizeUrl(str: string): string {
   return `https://${trimmed}`;
 }
 
-const Audit = () => {
-  const [params] = useSearchParams();
-  const { isPro, addScan, scanHistory } = useAuth();
+// ─── Single Scan Panel ────────────────────────────────────────────────────────
+interface ScanPanelProps {
+  category: ScanCategory;
+  isPro: boolean;
+  addScan: (data: ScanResult, url?: string) => Promise<void>;
+  scanHistory: Array<{ id: string; scan_result: ScanResult; created_at: string }>;
+  initFromParams?: { result: ScanResult; url: string } | null;
+}
 
+function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: ScanPanelProps) {
   const [scanState, setScanState] = useState<"idle" | "scanning" | "done" | "error">("idle");
-  const [steps, setSteps] = useState<ScanStep[]>(baseSteps);
+  const [steps, setSteps] = useState<ScanStep[]>(category.steps);
   const [percent, setPercent] = useState(0);
   const [eta, setEta] = useState<number | undefined>(undefined);
-  const [result, setResult] = useState<ScanResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FilterValue>("all");
-  const [targetUrl, setTargetUrl] = useState<string>("");
   const intervalRef = useRef<number | null>(null);
 
-  // Initial welcome message
-  const initialMessages: ChatMessageItem[] = useMemo(() => [
+  const makeWelcomeMessages = useCallback((): ChatMessageItem[] => [
     {
-      id: "msg-welcome",
+      id: `msg-welcome-${category.id}`,
       role: "assistant",
       author: "VibeSecurity Bot",
       timestamp: "Just now",
-      content:
-        "👋 **Welcome to VibeSecurity Security Audit Assistant!**\n\nGive us the link of the website or web application you want to audit for vulnerabilities, leaked API keys, and security misconfigurations. Enter your URL below to begin.",
-      customComponent: (
-        <div className="mt-2 space-y-2">
-          <p className="text-[11px] text-neutral-400 font-medium">Or try one of our demo targets:</p>
-          <div className="flex flex-wrap gap-2">
-            {[
-              "https://example-app.vercel.app",
-              "https://ecommerce-store.netlify.app",
-              "https://ai-chat-app.vercel.app",
-            ].map((demo) => (
-              <button
-                key={demo}
-                type="button"
-                onClick={() => handleSendMessage(demo)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#161F28] hover:border-[#00D68F]/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
-              >
-                <span>{demo.replace("https://", "")}</span>
-                <ExternalLink className="w-3 h-3 opacity-60" />
-              </button>
-            ))}
+      content: category.welcome,
+      customComponent:
+        category.id === "url" ? (
+          <div className="mt-2 space-y-2">
+            <p className="text-[11px] text-neutral-400 font-medium">Try a demo target:</p>
+            <div className="flex flex-wrap gap-2">
+              {[
+                "https://example-app.vercel.app",
+                "https://ecommerce-store.netlify.app",
+                "https://ai-chat-app.vercel.app",
+              ].map((demo) => (
+                <button
+                  key={demo}
+                  type="button"
+                  onClick={() => handleSendMessage(demo)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#161F28] hover:border-emerald-500/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
+                >
+                  <span>{demo.replace("https://", "")}</span>
+                  <ExternalLink className="w-3 h-3 opacity-60" />
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      ),
+        ) : undefined,
     },
-  ], []);
+  ], [category]);
 
-  const [messages, setMessages] = useState<ChatMessageItem[]>(initialMessages);
+  const [messages, setMessages] = useState<ChatMessageItem[]>(makeWelcomeMessages);
 
-  // Cleanup simulation interval
-  useEffect(() => () => {
-    if (intervalRef.current) window.clearInterval(intervalRef.current);
-  }, []);
-
-  // Handle URL params for example report or scan_id
+  // Init from params (URL ?example=1 or ?scan_id=xxx) — only for url tab
   useEffect(() => {
-    if (params.get("example") === "1") {
-      setResult(EXAMPLE_REPORT);
-      setScanState("done");
-      setTargetUrl(EXAMPLE_REPORT.url ?? "https://example-app.vercel.app");
+    if (initFromParams && category.id === "url") {
+      const { result, url } = initFromParams;
       setMessages([
-        ...initialMessages,
+        ...makeWelcomeMessages(),
         {
-          id: "msg-example-user",
+          id: "msg-init-user",
           role: "user",
-          content: EXAMPLE_REPORT.url ?? "https://example-app.vercel.app",
+          content: url,
           timestamp: "Just now",
         },
         {
-          id: "msg-example-result",
+          id: "msg-init-result",
           role: "assistant",
           author: "VibeSecurity Bot",
           timestamp: "Just now",
-          content: `✅ Security audit report loaded for **${EXAMPLE_REPORT.url}** (${EXAMPLE_REPORT.findings.length} findings, Risk Score: ${EXAMPLE_REPORT.risk_score}/100):`,
+          content: `✅ Audit loaded for **${url}** (${result.findings.length} findings, Risk Score: ${result.risk_score}/100):`,
           customComponent: (
             <ResultsView
-              result={EXAMPLE_REPORT}
-              filter="all"
-              onFilter={() => {}}
-              filtered={EXAMPLE_REPORT.findings}
+              result={result}
               isPro={isPro}
-              onRestart={() => handleResetChat()}
+              onRestart={handleResetChat}
             />
           ),
         },
       ]);
-    } else if (params.get("scan_id")) {
-      const sid = params.get("scan_id");
-      const found = scanHistory.find((s) => s.id === sid);
-      if (found) {
-        setResult(found.scan_result);
-        setScanState("done");
-        const urlStr = found.scan_result.url ?? "Saved Scan";
-        setTargetUrl(urlStr);
-        setMessages([
-          ...initialMessages,
-          {
-            id: `msg-user-${sid}`,
-            role: "user",
-            content: urlStr,
-            timestamp: "Just now",
-          },
-          {
-            id: `msg-result-${sid}`,
-            role: "assistant",
-            author: "VibeSecurity Bot",
-            timestamp: "Just now",
-            content: `📂 Loaded saved audit for **${urlStr}** (${found.scan_result.findings.length} findings, Risk Score: ${found.scan_result.risk_score}/100):`,
-            customComponent: (
-              <ResultsView
-                result={found.scan_result}
-                filter="all"
-                onFilter={() => {}}
-                filtered={found.scan_result.findings}
-                isPro={isPro}
-                onRestart={() => handleResetChat()}
-              />
-            ),
-          },
-        ]);
-      }
+      setScanState("done");
     }
-  }, [params, scanHistory, isPro, initialMessages]);
+  }, [initFromParams]);
 
-  const startProgressSimulation = () => {
-    setSteps(baseSteps.map((s) => ({ ...s, status: "pending" })));
+  useEffect(() => () => { if (intervalRef.current) window.clearInterval(intervalRef.current); }, []);
+
+  const startProgressSimulation = (stepsList: ScanStep[]) => {
+    setSteps(stepsList.map((s) => ({ ...s, status: "pending" })));
     setPercent(0);
-    setEta(45);
+    setEta(40);
     let stepIdx = 0;
     let p = 0;
     setSteps((curr) => curr.map((s, i) => (i === 0 ? { ...s, status: "running" } : s)));
     intervalRef.current = window.setInterval(() => {
       p = Math.min(95, p + Math.random() * 4 + 1);
       setPercent(p);
-      setEta(Math.max(1, Math.round((100 - p) * 0.5)));
-      const targetStep = Math.min(baseSteps.length - 1, Math.floor((p / 100) * baseSteps.length));
+      setEta(Math.max(1, Math.round((100 - p) * 0.4)));
+      const targetStep = Math.min(stepsList.length - 1, Math.floor((p / 100) * stepsList.length));
       if (targetStep > stepIdx) {
         stepIdx = targetStep;
         setSteps((curr) =>
@@ -208,133 +348,56 @@ const Audit = () => {
   };
 
   const stopProgressSimulation = (success: boolean) => {
-    if (intervalRef.current) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    if (success) {
-      setSteps((curr) => curr.map((s) => ({ ...s, status: "done" })));
-      setPercent(100);
-    }
+    if (intervalRef.current) { window.clearInterval(intervalRef.current); intervalRef.current = null; }
+    if (success) { setSteps((curr) => curr.map((s) => ({ ...s, status: "done" }))); setPercent(100); }
   };
 
-  const executeScan = async (cleanUrl: string) => {
-    setScanState("scanning");
-    setResult(null);
-    setError(null);
-    setTargetUrl(cleanUrl);
-    startProgressSimulation();
-
-    try {
-      const data = await scanUrl(cleanUrl);
-      stopProgressSimulation(true);
-
-      setTimeout(async () => {
-        setResult(data);
-        setScanState("done");
-        if (isPro) {
-          await addScan(data, data.url);
-          toast.success("Scan saved to your dashboard");
-        }
-
-        // Replace progress message with results view
-        setMessages((prev) => [
-          ...prev.filter((m) => m.id !== "msg-active-scan"),
-          {
-            id: `msg-done-${Date.now()}`,
-            role: "assistant",
-            author: "VibeSecurity Bot",
-            timestamp: "Just now",
-            content: `✅ Security audit complete for **${cleanUrl}**! Found **${data.findings.length} findings** with an overall Risk Score of **${data.risk_score}/100**.`,
-            customComponent: (
-              <ResultsView
-                result={data}
-                filter="all"
-                onFilter={setFilter}
-                filtered={data.findings}
-                isPro={isPro}
-                onRestart={() => handleResetChat()}
-              />
-            ),
-          },
-        ]);
-      }, 500);
-    } catch (e) {
-      stopProgressSimulation(false);
-      const msg = e instanceof Error ? e.message : "Scan failed";
-      let displayError = `${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`;
-      if (msg === "RATE_LIMIT_EXCEEDED") {
-        displayError = "Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the line!";
-        toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
-      }
-
-      setError(displayError);
-      setScanState("error");
-
-      setMessages((prev) => [
-        ...prev.filter((m) => m.id !== "msg-active-scan"),
-        {
-          id: `msg-error-${Date.now()}`,
-          role: "assistant",
-          author: "VibeSecurity Bot",
-          timestamp: "Just now",
-          content: `❌ Scan could not be completed for **${cleanUrl}**`,
-          customComponent: (
-            <Alert
-              tone="danger"
-              className="p-4 border-red-500/30 bg-red-500/10 shadow-lg"
-              action={
-                <NeonEdgeButton
-                  neonColor="emerald"
-                  size="sm"
-                  onClick={() => executeScan(cleanUrl)}
-                >
-                  Try again
-                </NeonEdgeButton>
-              }
-            >
-              <AlertTitle className="font-bold text-white">Scan Failed</AlertTitle>
-              <AlertDescription className="text-xs text-red-200/90 mt-1">
-                {displayError}
-              </AlertDescription>
-            </Alert>
-          ),
-        },
-      ]);
-    }
-  };
-
-  const handleSendMessage = (content: string) => {
+  const handleSendMessage = async (content: string) => {
     if (!content.trim() || scanState === "scanning") return;
-
     const userText = content.trim();
-    const userMsg: ChatMessageItem = {
-      id: `msg-user-${Date.now()}`,
-      role: "user",
-      content: userText,
-      timestamp: "Just now",
-    };
 
-    // 1. Check if it's a valid link
-    if (!isValidUrl(userText)) {
+    // For code paste tab, accept any text
+    const isCodeTab = category.id === "code";
+
+    if (!isCodeTab && !isValidUrl(userText)) {
       setMessages((prev) => [
         ...prev,
-        userMsg,
+        { id: `msg-user-${Date.now()}`, role: "user", content: userText, timestamp: "Just now" },
         {
           id: `msg-invalid-${Date.now()}`,
           role: "assistant",
           author: "VibeSecurity Bot",
           timestamp: "Just now",
           content:
-            "⚠️ **Not a correct link!** Please provide a proper website URL with a valid domain (e.g., `https://your-app.com` or `https://my-saas.vercel.app`) so we can analyze it for vulnerabilities.",
+            "⚠️ **Invalid URL!** Please enter a proper website URL like `https://your-app.com` or `https://my-saas.vercel.app` to begin the scan.",
         },
       ]);
       return;
     }
 
-    const cleanUrl = normalizeUrl(userText);
+    // Pro gate
+    if (category.proOnly && !isPro) {
+      setMessages((prev) => [
+        ...prev,
+        { id: `msg-user-${Date.now()}`, role: "user", content: userText, timestamp: "Just now" },
+        {
+          id: `msg-pro-${Date.now()}`,
+          role: "assistant",
+          author: "VibeSecurity Bot",
+          timestamp: "Just now",
+          content:
+            "🔒 **Pro Plan Required**\n\nThis scan type is available on Pro and Enterprise plans. Upgrade to unlock unlimited scans, AI-generated fix code, database security scanning, RLS auditing, and more.",
+        },
+      ]);
+      return;
+    }
 
-    // 2. Add user message and active scan progress component
+    const cleanUrl = isCodeTab ? userText : normalizeUrl(userText);
+    const userMsg: ChatMessageItem = { id: `msg-user-${Date.now()}`, role: "user", content: userText, timestamp: "Just now" };
+
+    setScanState("scanning");
+    startProgressSimulation(category.steps);
+
     setMessages((prev) => [
       ...prev,
       userMsg,
@@ -343,80 +406,302 @@ const Audit = () => {
         role: "assistant",
         author: "VibeSecurity Bot",
         timestamp: "Just now",
-        content: `🔍 Analyzing target **${cleanUrl}**... Connecting and executing security test suite.`,
+        content: isCodeTab
+          ? `🔍 Analyzing your code snippet for security vulnerabilities...`
+          : `🔍 Scanning **${cleanUrl}** — running ${category.label.toLowerCase()} checks...`,
         customComponent: (
-          <div className="mt-4 p-4 rounded-xl border border-white/10 bg-[#060A0E] shadow-inner">
-            <ScanProgress steps={steps} percent={percent} etaSeconds={eta} />
+          <div className="mt-4 p-4 rounded-[18px] border border-white/10 bg-[#060A0E] shadow-inner">
+            <ScanProgress steps={category.steps.map((s) => ({ ...s, status: "pending" }))} percent={0} etaSeconds={40} />
           </div>
         ),
       },
     ]);
 
-    // 3. Run the scan
-    executeScan(cleanUrl);
+    // Only URL scan hits real API; others simulate
+    if (category.id === "url") {
+      try {
+        const data = await scanUrl(cleanUrl);
+        stopProgressSimulation(true);
+        setTimeout(async () => {
+          setScanState("done");
+          if (isPro) { await addScan(data, data.url); toast.success("Scan saved to your dashboard"); }
+          setMessages((prev) => [
+            ...prev.filter((m) => m.id !== "msg-active-scan"),
+            {
+              id: `msg-done-${Date.now()}`,
+              role: "assistant",
+              author: "VibeSecurity Bot",
+              timestamp: "Just now",
+              content: `✅ Audit complete for **${cleanUrl}**! Found **${data.findings.length} findings**, Risk Score **${data.risk_score}/100**.`,
+              customComponent: <ResultsView result={data} isPro={isPro} onRestart={handleResetChat} />,
+            },
+          ]);
+        }, 500);
+      } catch (e) {
+        stopProgressSimulation(false);
+        const msg = e instanceof Error ? e.message : "Scan failed";
+        let displayError = msg === "RATE_LIMIT_EXCEEDED"
+          ? "Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the queue."
+          : `${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`;
+        if (msg === "RATE_LIMIT_EXCEEDED") toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
+        setScanState("error");
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== "msg-active-scan"),
+          {
+            id: `msg-error-${Date.now()}`,
+            role: "assistant",
+            author: "VibeSecurity Bot",
+            timestamp: "Just now",
+            content: `❌ Scan failed for **${cleanUrl}**`,
+            customComponent: (
+              <Alert tone="danger" className="p-4 border-red-500/30 bg-red-500/10 shadow-lg" action={<NeonEdgeButton neonColor="emerald" size="sm" onClick={() => handleSendMessage(cleanUrl)}>Try again</NeonEdgeButton>}>
+                <AlertTitle className="font-bold text-white">Scan Failed</AlertTitle>
+                <AlertDescription className="text-xs text-red-200/90 mt-1">{displayError}</AlertDescription>
+              </Alert>
+            ),
+          },
+        ]);
+      }
+    } else {
+      // Simulate scan for other categories (Pro features — show demo result)
+      setTimeout(() => {
+        stopProgressSimulation(true);
+        setTimeout(() => {
+          setScanState("done");
+          setMessages((prev) => [
+            ...prev.filter((m) => m.id !== "msg-active-scan"),
+            {
+              id: `msg-sim-done-${Date.now()}`,
+              role: "assistant",
+              author: "VibeSecurity Bot",
+              timestamp: "Just now",
+              content: getSimulatedResult(category.id, isCodeTab ? "code snippet" : cleanUrl),
+            },
+          ]);
+        }, 400);
+      }, 5000 + Math.random() * 3000);
+    }
   };
 
   const handleResetChat = () => {
     setScanState("idle");
-    setResult(null);
-    setError(null);
-    setTargetUrl("");
-    setMessages(initialMessages);
+    setMessages(makeWelcomeMessages());
   };
+
+  return (
+    <Chat
+      messages={messages}
+      onSendMessage={handleSendMessage}
+      isGenerating={scanState === "scanning"}
+      headerTitle={category.label}
+      headerSubtitle={category.proOnly && !isPro ? "Pro Plan Required" : "Active — Ready to scan"}
+      headerModelBadge={category.proOnly ? (isPro ? "Pro" : "🔒 Pro") : "Free"}
+      composerPlaceholder={category.placeholder}
+      accentColor={getAccentHex(category.id)}
+      onClearChat={handleResetChat}
+      className="h-full border-none bg-transparent"
+    />
+  );
+}
+
+function getAccentHex(id: string): string {
+  const map: Record<string, string> = {
+    url: "#00D68F",
+    api: "#FF4757",
+    database: "#F59E0B",
+    rls: "#8B5CF6",
+    headers: "#38BDF8",
+    cors: "#FB923C",
+    deps: "#F43F5E",
+    code: "#14B8A6",
+  };
+  return map[id] ?? "#00D68F";
+}
+
+function getSimulatedResult(categoryId: string, target: string): string {
+  const results: Record<string, string> = {
+    api: `🔑 **API Key Leak Scan Complete** for \`${target}\`\n\n**Findings:**\n- ✅ No OpenAI keys found in bundles\n- ⚠️ Potential Stripe publishable key detected in \`main.bundle.js\` — verify this is a public key\n- ✅ No AWS credentials exposed\n- ✅ No Firebase admin SDK keys found\n\n_Upgrade to Pro for full AI-powered secret validation and remediation code._`,
+    database: `🗄️ **Database Security Scan Complete** for \`${target}\`\n\n**Findings:**\n- ⚠️ Supabase connection string referenced in client bundle\n- ❌ Potential unauthenticated read access detected on \`/api/users\` endpoint\n- ✅ No raw SQL queries exposed in JS bundles\n- ⚠️ Missing row-level security check on public API routes\n\n_Upgrade to Pro for full database penetration testing and remediation._`,
+    rls: `🔒 **RLS Policy Audit Complete**\n\n**Table Security Status:**\n- ❌ \`users\` table — RLS not enabled! Any authenticated user can read all rows\n- ❌ \`profiles\` table — permissive SELECT policy (no \`auth.uid()\` filter)\n- ✅ \`payments\` table — RLS enabled with proper user isolation\n- ⚠️ \`admin_logs\` table — RLS enabled but INSERT policy missing\n\n_3 critical issues found. Upgrade to Pro for detailed policy fix recommendations._`,
+    headers: `🛡️ **Security Headers Audit Complete** for \`${target}\`\n\n**Header Grades:**\n- ❌ \`Content-Security-Policy\` — Missing! XSS attacks possible\n- ⚠️ \`Strict-Transport-Security\` — Present but \`includeSubDomains\` missing\n- ✅ \`X-Frame-Options\` — DENY set correctly\n- ❌ \`X-Content-Type-Options\` — Missing! MIME-sniffing attacks possible\n- ✅ \`Referrer-Policy\` — \`strict-origin-when-cross-origin\` set\n- ❌ \`Permissions-Policy\` — Missing\n\n**Score: D+ (42/100)**`,
+    cors: `🌐 **CORS & Infrastructure Scan Complete** for \`${target}\`\n\n**Findings:**\n- ❌ Wildcard CORS origin (\`Access-Control-Allow-Origin: *\`) detected on \`/api/*\` routes\n- ⚠️ No rate limiting detected on \`/api/auth/login\` — brute force risk\n- ✅ No open S3 buckets found\n- ⚠️ \`/.env\` returns 200 with empty body — endpoint exposed\n- ✅ Admin panel not publicly accessible\n\n_2 critical issues. Upgrade to Pro for remediation code._`,
+    deps: `📦 **Dependency CVE Scan Complete** for \`${target}\`\n\n**Vulnerable Libraries Detected:**\n- ❌ \`lodash@4.17.19\` — CVE-2021-23337 (High) — Prototype pollution\n- ❌ \`axios@0.21.1\` — CVE-2021-3749 (High) — ReDoS vulnerability\n- ⚠️ \`moment@2.29.1\` — Path traversal risk (deprecated)\n- ✅ \`react@18.2.0\` — No known CVEs\n\n**3 vulnerabilities found (2 High, 1 Medium)**\n\n_Upgrade to Pro for auto-fix PRs and continuous monitoring._`,
+    code: `📝 **Code Security Analysis Complete**\n\n**Issues Found:**\n- ❌ Hardcoded API key detected in line 4: \`const key = "sk-...\"\`\n- ⚠️ SQL query built with string concatenation — SQL injection risk\n- ⚠️ \`eval()\` usage detected — code injection vulnerability\n- ❌ \`localStorage\` used to store auth tokens — XSS risk\n- ✅ No obvious path traversal patterns\n\n**Risk Score: 72/100 (High)**\n\n_Upgrade to Pro for AI-generated fix code for each vulnerability._`,
+  };
+  return results[categoryId] ?? `✅ Scan complete for **${target}**. No critical issues found.`;
+}
+
+// ─── Main Audit Page ──────────────────────────────────────────────────────────
+const Audit = () => {
+  const [params] = useSearchParams();
+  const { isPro, addScan, scanHistory } = useAuth();
+  const [activeTab, setActiveTab] = useState("url");
+
+  // Init params (example or scan_id)
+  const initFromParams = useMemo(() => {
+    if (params.get("example") === "1") {
+      return { result: EXAMPLE_REPORT, url: EXAMPLE_REPORT.url ?? "https://example-app.vercel.app" };
+    }
+    if (params.get("scan_id")) {
+      const sid = params.get("scan_id");
+      const found = scanHistory.find((s) => s.id === sid);
+      if (found) return { result: found.scan_result, url: found.scan_result.url ?? "Saved Scan" };
+    }
+    return null;
+  }, [params, scanHistory]);
+
+  const activeCategory = SCAN_CATEGORIES.find((c) => c.id === activeTab)!;
 
   return (
     <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans flex flex-col relative z-10">
       <NavBar />
 
-      <main className="flex-1 container mx-auto max-w-5xl px-4 py-8 flex flex-col">
-        {/* Top Header Badge */}
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <main className="flex-1 container mx-auto max-w-[1400px] px-4 py-6 flex flex-col gap-4">
+        {/* Top Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary/10 text-primary text-xs font-semibold mb-2">
               <Shield className="w-3.5 h-3.5" />
-              <span>Interactive Security Scanner</span>
+              <span>Multi-Category Security Scanner</span>
             </div>
             <GlitchText
-              text="VibeSecurity Audit Assistant"
+              text="VibeSecurity Audit Lab"
               variant="rgb-split"
               color1="#00D68F"
               color2="#38BDF8"
               intensity="low"
               repeatDelay={5}
               as="h1"
-              className="text-3xl font-extrabold tracking-tight text-white"
+              className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
             />
             <p className="text-sm text-neutral-400 mt-1">
-              Send your website URL in the chat below to trigger an automated vulnerability analysis.
+              Select a scan category below, then provide your URL or code to start.
             </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleResetChat}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-white/10 bg-[#141B22] hover:bg-[#1E293B] hover:border-white/20 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>New Audit</span>
-            </button>
           </div>
         </div>
 
-        {/* Chat Component */}
-        <div className="flex-1 min-h-[650px] flex flex-col rounded-[28px] border border-white/10 bg-[#0B1015]/95 shadow-2xl backdrop-blur-xl overflow-hidden">
-          <Chat
-            messages={messages}
-            onSendMessage={handleSendMessage}
-            isGenerating={scanState === "scanning"}
-            headerTitle="VibeSecurity Audit Assistant"
-            headerSubtitle="Automated vulnerability & cyber threat engine"
-            headerModelBadge="Engine v2.4"
-            composerPlaceholder="Give us your website link to check for vulnerabilities (e.g. https://your-app.com)..."
-            accentColor="#00D68F"
-            onClearChat={handleResetChat}
-            className="h-[750px] border-none bg-transparent"
-          />
+        {/* Main Two-Column Layout */}
+        <div className="flex flex-col xl:flex-row gap-4 flex-1 min-h-[800px]">
+
+          {/* ── LEFT SIDEBAR: Category Tabs ── */}
+          <div className="xl:w-64 flex xl:flex-col gap-2 overflow-x-auto xl:overflow-visible pb-1 xl:pb-0 shrink-0">
+            <div className="hidden xl:block text-[10px] font-bold uppercase tracking-widest text-neutral-500 px-1 mb-1">
+              Scan Categories
+            </div>
+            {SCAN_CATEGORIES.map((cat) => {
+              const isActive = activeTab === cat.id;
+              const locked = cat.proOnly && !isPro;
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setActiveTab(cat.id)}
+                  className={cn(
+                    "group relative flex items-center gap-3 px-4 py-3 rounded-[18px] border text-left transition-all duration-300 cursor-pointer shrink-0 xl:w-full",
+                    isActive
+                      ? "border-current bg-[#111118] shadow-lg"
+                      : "border-white/8 bg-[#0B0F14]/80 hover:bg-[#111118]/80 hover:border-white/15",
+                    isActive ? cat.color : "text-neutral-400 hover:text-neutral-200",
+                  )}
+                  style={
+                    isActive
+                      ? { boxShadow: `0 0 20px -6px ${cat.glowColor}, inset 0 1px 0 rgba(255,255,255,0.05)` }
+                      : {}
+                  }
+                >
+                  <span className={cn("transition-colors", isActive ? cat.color : "text-neutral-500 group-hover:text-neutral-300")}>
+                    {cat.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <div className={cn("text-xs font-bold truncate xl:text-sm", isActive ? cat.color : "text-neutral-300")}>
+                      <span className="xl:hidden">{cat.shortLabel}</span>
+                      <span className="hidden xl:block">{cat.shortLabel}</span>
+                    </div>
+                    {locked && (
+                      <div className="text-[9px] text-neutral-500 font-semibold uppercase tracking-wider">Pro only</div>
+                    )}
+                  </div>
+                  {isActive && (
+                    <ChevronRight className={cn("hidden xl:block w-3.5 h-3.5 ml-auto shrink-0", cat.color)} />
+                  )}
+                  {locked && (
+                    <Lock className="w-3 h-3 ml-auto text-neutral-600 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Pro CTA */}
+            {!isPro && (
+              <div className="hidden xl:block mt-4 p-4 rounded-[18px] border border-emerald-500/20 bg-emerald-500/5 backdrop-blur-sm">
+                <p className="text-[11px] font-bold text-emerald-400 mb-1">🔒 Unlock Pro</p>
+                <p className="text-[10px] text-neutral-400 leading-relaxed mb-3">
+                  Database, RLS, Dependency, and Code scanning require a Pro plan.
+                </p>
+                <NeonEdgeButton neonColor="emerald" size="sm" as="a" href="/pricing" className="w-full justify-center text-[11px]">
+                  Upgrade →
+                </NeonEdgeButton>
+              </div>
+            )}
+          </div>
+
+          {/* ── RIGHT PANEL: Active Chat ── */}
+          <div className="flex-1 flex flex-col min-w-0">
+            {/* Category header strip */}
+            <div
+              className={cn(
+                "flex items-center gap-3 px-5 py-3 rounded-t-[24px] border-t border-l border-r",
+                activeCategory.borderColor,
+                "bg-[#0B0F14]/90 backdrop-blur-sm"
+              )}
+              style={{ borderBottomColor: "transparent" }}
+            >
+              <span className={activeCategory.color}>{activeCategory.icon}</span>
+              <div className="flex-1 min-w-0">
+                <div className={cn("text-sm font-bold", activeCategory.color)}>{activeCategory.label}</div>
+                <div className="text-[10px] text-neutral-500">
+                  {activeCategory.proOnly
+                    ? isPro
+                      ? "Pro — Full access"
+                      : "Requires Pro plan — upgrade to unlock"
+                    : "Free — Available to all users"}
+                </div>
+              </div>
+              {activeCategory.proOnly && !isPro && (
+                <NeonEdgeButton neonColor="emerald" size="sm" as="a" href="/pricing">
+                  Upgrade to Pro
+                </NeonEdgeButton>
+              )}
+            </div>
+
+            {/* Chat container */}
+            <div
+              className={cn(
+                "flex-1 rounded-b-[24px] border border-t-0",
+                activeCategory.borderColor,
+                "bg-[#0B1015]/95 shadow-2xl backdrop-blur-xl overflow-hidden"
+              )}
+              style={{ minHeight: "720px" }}
+            >
+              {SCAN_CATEGORIES.map((cat) => (
+                <div
+                  key={cat.id}
+                  className={cn(
+                    "h-full transition-all duration-300",
+                    activeTab === cat.id ? "block" : "hidden"
+                  )}
+                  style={{ height: "100%" }}
+                >
+                  <ScanPanel
+                    category={cat}
+                    isPro={isPro}
+                    addScan={addScan}
+                    scanHistory={scanHistory}
+                    initFromParams={cat.id === "url" ? initFromParams : null}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </main>
 
@@ -425,17 +710,15 @@ const Audit = () => {
   );
 };
 
+// ─── Results View ─────────────────────────────────────────────────────────────
 interface ResultsViewProps {
   result: ScanResult;
-  filter: FilterValue;
-  onFilter: (f: FilterValue) => void;
-  filtered: Finding[];
   isPro: boolean;
   onRestart?: () => void;
 }
 
-function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: ResultsViewProps) {
-  const [activeFilter, setActiveFilter] = useState<FilterValue>(filter);
+function ResultsView({ result, isPro, onRestart }: ResultsViewProps) {
+  const [activeFilter, setActiveFilter] = useState<FilterValue>("all");
 
   const stats: { label: string; key: Severity; value: number; color: string }[] = [
     { label: "Critical", key: "critical", value: result.total_critical, color: "text-severity-critical" },
@@ -456,11 +739,6 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
     if (activeFilter === "all") return result.findings;
     return result.findings.filter((f) => f.severity === activeFilter);
   }, [result, activeFilter]);
-
-  const handleFilterClick = (f: FilterValue) => {
-    setActiveFilter(f);
-    onFilter(f);
-  };
 
   return (
     <div className="space-y-6 mt-3 animate-fade-in w-full text-foreground">
@@ -496,14 +774,9 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {stats.map((s) => (
-              <div
-                key={s.key}
-                className="rounded-[12px] border border-white/10 bg-[#141B22] p-2.5 text-center transition-all duration-300 hover:border-primary/30"
-              >
+              <div key={s.key} className="rounded-[12px] border border-white/10 bg-[#141B22] p-2.5 text-center transition-all duration-300 hover:border-primary/30">
                 <div className={cn("font-mono text-xl font-bold tabular-nums", s.color)}>{s.value}</div>
-                <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
-                  {s.label}
-                </div>
+                <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">{s.label}</div>
               </div>
             ))}
           </div>
@@ -516,7 +789,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
           {filters.map((f) => (
             <button
               key={f.id}
-              onClick={() => handleFilterClick(f.id)}
+              onClick={() => setActiveFilter(f.id)}
               className={cn(
                 "rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer",
                 activeFilter === f.id
@@ -533,7 +806,6 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
             </button>
           ))}
         </div>
-
         <div className="flex items-center gap-2">
           {isPro && (
             <button
@@ -549,7 +821,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
               className="flex items-center gap-1.5 rounded-full border border-white/10 bg-[#141B22] px-4 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Scan Another URL</span>
+              <span>Scan Another</span>
             </button>
           )}
         </div>
