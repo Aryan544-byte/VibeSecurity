@@ -6,8 +6,14 @@ try {
   createClient = require(path.resolve(__dirname, "../frontend/node_modules/@supabase/supabase-js")).createClient;
 }
 
-const SUPABASE_URL = "https://odqoobyxovzqzxhevnaq.supabase.co";
-const SUPABASE_KEY = "sb_publishable_RvzfDniw_RHlWszb-Con3w_ujbl6e_M";
+const SUPABASE_URL =
+  process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  "https://odqoobyxovzqzxhevnaq.supabase.co";
+const SUPABASE_KEY =
+  process.env.SUPABASE_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  "sb_publishable_RvzfDniw_RHlWszb-Con3w_ujbl6e_M";
 
 async function main() {
   const arg = process.argv[2];
