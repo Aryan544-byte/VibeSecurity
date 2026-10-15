@@ -853,7 +853,313 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
             )
         })
 
-    if not findings:
+    # ── 21. SSRF (Server-Side Request Forgery) ────────────────────────────────
+    ssrf_fetch_patterns = [
+        r'(?:fetch|axios\.get|axios\.post|requests\.get|requests\.post|http\.get)\s*\(\s*(?:req\.|request\.|params\.|query\.|body\.)',
+        r'(?:fetch|axios\.get|axios\.post|requests\.get|requests\.post)\s*\(\s*`[^`]*\$\{(?:req|request|params|query|body)',
+    ]
+    ssrf_match = next((re.search(p, code, re.IGNORECASE) for p in ssrf_fetch_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if ssrf_match:
+        findings.append({
+            "id": "ssrf_request_forgery",
+            "name": "Server-Side Request Forgery (SSRF) Risk with User URL",
+            "severity": "critical",
+            "category": "Server-Side Request Forgery (SSRF)",
+            "technical": (
+                "An outgoing HTTP request (fetch/axios/requests) uses a user-supplied URL or parameters. "
+                "Without strict domain allowlisting and internal IP blocking, attackers can force your server "
+                "to query internal services (127.0.0.1, AWS cloud metadata 169.254.169.254, internal databases)."
+            ),
+            "business": (
+                "SSRF can expose your cloud provider credentials, private internal APIs, and database instances. "
+                "Capital One's massive breach was an SSRF vulnerability that leaked 100 million records. "
+                "Always validate URLs against a strict whitelist and block internal/private IP ranges."
+            ),
+            "evidence": ssrf_match.group(0)[:80],
+            "fix": (
+                "// SAFE — Validate against allowed hosts & reject private IPs:\n"
+                "const parsed = new URL(userUrl);\n"
+                "const ALLOWED_DOMAINS = ['api.example.com', 'cdn.trusted.com'];\n"
+                "if (!ALLOWED_DOMAINS.includes(parsed.hostname)) {\n"
+                "  return Response.json({ error: 'Untrusted domain' }, { status: 400 });\n"
+                "}"
+            )
+        })
+
+    # ── 22. Path Traversal / Arbitrary File Read ──────────────────────────────
+    path_traversal_patterns = [
+        r'(?:fs\.readFile|fs\.readFileSync|fs\.createReadStream)\s*\([^)]*(?:req\.|params\.|query\.|body\.)',
+        r'path\.join\s*\([^)]*(?:req\.|params\.|query\.|body\.)',
+        r'open\s*\(\s*f?["\'][^"\']*(?:\{req|\{params|\{query|\{body|filename)',
+    ]
+    path_match = next((re.search(p, code, re.IGNORECASE) for p in path_traversal_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if path_match:
+        findings.append({
+            "id": "path_traversal_file_read",
+            "name": "Path Traversal Risk in File Operation (CWE-22)",
+            "severity": "critical",
+            "category": "Path Traversal",
+            "technical": (
+                "A file system operation (fs.readFile / open) constructs paths using user input. "
+                "An attacker can pass '../' sequences (e.g. '../../etc/passwd' or '../../.env') to access "
+                "arbitrary files outside the intended directory."
+            ),
+            "business": (
+                "Path traversal lets attackers download your .env secrets, database backups, source code, "
+                "or system configuration files directly from your production server."
+            ),
+            "evidence": path_match.group(0)[:80],
+            "fix": (
+                "// SAFE — Use path.basename or resolve within a safe root directory:\n"
+                "import path from 'path';\n"
+                "const safeFilename = path.basename(req.query.file); // Strips all '../' paths\n"
+                "const fullPath = path.resolve(UPLOADS_DIR, safeFilename);\n"
+                "if (!fullPath.startsWith(UPLOADS_DIR)) throw new Error('Access denied');"
+            )
+        })
+
+    # ── 23. Mass Assignment / Privilege Escalation ────────────────────────────
+    mass_assignment_patterns = [
+        r'(?:User|Account|Profile|Member)\.(?:create|update|insert)\s*\(\s*req\.body\s*\)',
+        r'prisma\.(?:user|account)\.(?:create|update)\s*\(\s*\{\s*data\s*:\s*req\.body\s*\}',
+        r'Object\.assign\s*\(\s*(?:user|account)\s*,\s*req\.body\s*\)',
+    ]
+    mass_match = next((re.search(p, code, re.IGNORECASE) for p in mass_assignment_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if mass_match:
+        findings.append({
+            "id": "mass_assignment_risk",
+            "name": "Mass Assignment Vulnerability in Model Creation/Update (CWE-915)",
+            "severity": "high",
+            "category": "Mass Assignment",
+            "technical": (
+                "Directly passing req.body into database insert/update methods without field whitelisting. "
+                "Clients can inject unexpected fields like 'role': 'admin', 'is_verified': true, or 'balance': 99999."
+            ),
+            "business": (
+                "Privilege escalation allows regular users to grant themselves administrator rights "
+                "or modify restricted financial fields without authorization. Always use strict DTO/Zod pick lists."
+            ),
+            "evidence": mass_match.group(0)[:80],
+            "fix": (
+                "// SAFE — Whitelist only allowed fields:\n"
+                "const { name, email, bio } = req.body;\n"
+                "await User.update({ name, email, bio }, { where: { id: req.user.id } });"
+            )
+        })
+
+    # ── 24. NoSQL / MongoDB Operator Injection ────────────────────────────────
+    nosql_patterns = [
+        r'(?:User|Account)\.find(?:One)?\s*\(\s*(?:req\.body|req\.query)\s*\)',
+        r'password\s*:\s*req\.body\.password',
+        r'collection\.(?:find|findOne)\s*\(\s*req\.body\s*\)',
+    ]
+    nosql_match = next((re.search(p, code, re.IGNORECASE) for p in nosql_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if nosql_match:
+        findings.append({
+            "id": "nosql_injection_risk",
+            "name": "NoSQL / MongoDB Operator Injection Risk (CWE-943)",
+            "severity": "critical",
+            "category": "NoSQL Injection",
+            "technical": (
+                "Passing unvalidated request bodies directly to MongoDB queries allows operators like $gt, $ne, $regex. "
+                "For example, sending { password: { '$gt': '' } } can bypass authentication without knowing the password."
+            ),
+            "business": (
+                "NoSQL injection allows unauthorized authentication bypass and mass database extraction. "
+                "Sanitize query objects with mongo-sanitize or require string type validation via Zod."
+            ),
+            "evidence": nosql_match.group(0)[:80],
+            "fix": (
+                "// Install mongo-sanitize or validate with Zod:\n"
+                "import sanitize from 'mongo-sanitize';\n"
+                "const cleanBody = sanitize(req.body);\n"
+                "// Ensure password is strictly a string:\n"
+                "if (typeof req.body.password !== 'string') return res.status(400).send('Invalid');"
+            )
+        })
+
+    # ── 25. Insecure Deserialization (pickle / PyYAML / serialize-js) ──────────
+    deser_patterns = [
+        r'pickle\.loads?\s*\(',
+        r'yaml\.load\s*\([^,]+(?:\)|,\s*Loader\s*=\s*(?!yaml\.SafeLoader|SafeLoader))',
+        r'unserialize\s*\(',
+    ]
+    deser_match = next((re.search(p, code, re.IGNORECASE) for p in deser_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if deser_match:
+        findings.append({
+            "id": "insecure_deserialization",
+            "name": "Insecure Deserialization Detected — Remote Code Execution Risk (CWE-502)",
+            "severity": "critical",
+            "category": "Insecure Deserialization",
+            "technical": (
+                "Using unsafe deserializers (pickle.loads or yaml.load without SafeLoader). "
+                "Crafted serialized payloads can execute arbitrary system commands during deserialization."
+            ),
+            "business": (
+                "Insecure deserialization is a critical risk leading directly to Remote Code Execution (RCE) "
+                "and full server compromise. Always use JSON or yaml.safe_load."
+            ),
+            "evidence": deser_match.group(0)[:80],
+            "fix": (
+                "# Python — Always use safe alternatives:\n"
+                "# WRONG: yaml.load(data) or pickle.loads(data)\n"
+                "# RIGHT: yaml.safe_load(data) or json.loads(data)"
+            )
+        })
+
+    # ── 26. Disabled SSL / TLS Certificate Verification ───────────────────────
+    ssl_disabled_patterns = [
+        r'verify\s*=\s*False',
+        r'rejectUnauthorized\s*:\s*false',
+        r'NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\'"]0[\'"]',
+        r'check_hostname\s*=\s*False',
+    ]
+    ssl_match = next((re.search(p, code, re.IGNORECASE) for p in ssl_disabled_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if ssl_match:
+        findings.append({
+            "id": "disabled_ssl_verification",
+            "name": "TLS/SSL Certificate Verification Disabled (CWE-295)",
+            "severity": "critical",
+            "category": "Insecure Cryptography",
+            "technical": (
+                "TLS certificate verification explicitly disabled via verify=False or rejectUnauthorized: false. "
+                "Connections can be intercepted and modified via Man-in-the-Middle (MITM) attacks."
+            ),
+            "business": (
+                "Attackers on the same network or upstream proxies can decrypt API keys, passwords, "
+                "and user sessions in transit. Never disable TLS verification in production code."
+            ),
+            "evidence": ssl_match.group(0)[:80],
+            "fix": (
+                "// Remove verify=False or rejectUnauthorized: false:\n"
+                "// Pass proper CA certificates if connecting to private servers instead of disabling validation."
+            )
+        })
+
+    # ── 27. Production Debug Mode Left Enabled ────────────────────────────────
+    debug_mode_patterns = [
+        r'app\.run\s*\([^)]*debug\s*=\s*True',
+        r'app\.debug\s*=\s*True',
+        r'DEBUG\s*=\s*True',
+    ]
+    debug_match = next((re.search(p, code) for p in debug_mode_patterns if re.search(p, code)), None)
+    if debug_match:
+        findings.append({
+            "id": "production_debug_enabled",
+            "name": "Debug Mode Hardcoded as Enabled (CWE-489)",
+            "severity": "high",
+            "category": "Security Misconfiguration",
+            "technical": (
+                "Application framework debug mode (Flask/FastAPI/Django) is hardcoded to True. "
+                "Debug modes expose interactive web consoles, complete stack traces, and local variable inspection."
+            ),
+            "business": (
+                "Flask's Werkzeug debug console includes an interactive Python terminal that lets visitors "
+                "run arbitrary shell code directly from their browser window."
+            ),
+            "evidence": debug_match.group(0)[:80],
+            "fix": (
+                "# Read debug state from environment variables with False as fallback:\n"
+                "import os\n"
+                "DEBUG = os.getenv('DEBUG', 'False').lower() == 'true'\n"
+                "app.run(debug=DEBUG)"
+            )
+        })
+
+    # ── 28. Insecure Token Storage in LocalStorage ───────────────────────────
+    localstorage_auth_patterns = [
+        r'localStorage\.setItem\s*\(\s*["\'](?:token|jwt|auth|access_token|sessionId|refreshToken)["\']',
+        r'sessionStorage\.setItem\s*\(\s*["\'](?:token|jwt|auth|access_token)["\']',
+    ]
+    ls_match = next((re.search(p, code, re.IGNORECASE) for p in localstorage_auth_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if ls_match:
+        findings.append({
+            "id": "localstorage_auth_tokens",
+            "name": "Authentication Token Stored in localStorage — XSS Vulnerable (CWE-312)",
+            "severity": "medium",
+            "category": "Insecure Storage",
+            "technical": (
+                "Auth tokens (JWT, access_token) stored in browser localStorage or sessionStorage. "
+                "localStorage is accessible to any JavaScript running on the page, meaning any XSS vulnerability "
+                "results in complete, silent token theft."
+            ),
+            "business": (
+                "Attackers using third-party script compromise (supply chain attack) or minor XSS can instantly "
+                "steal user sessions. Use HttpOnly, Secure, SameSite cookies instead."
+            ),
+            "evidence": ls_match.group(0)[:80],
+            "fix": (
+                "// Set token via server response Set-Cookie header:\n"
+                "res.cookie('token', jwt, {\n"
+                "  httpOnly: true,\n"
+                "  secure: process.env.NODE_ENV === 'production',\n"
+                "  sameSite: 'lax',\n"
+                "});"
+            )
+        })
+
+    # ── 29. Open Redirect Vulnerability ───────────────────────────────────────
+    open_redirect_patterns = [
+        r'res\.redirect\s*\(\s*(?:req\.query|req\.body|params)\.(?:url|next|redirect|target|to)',
+        r'redirect\s*\(\s*searchParams\.get\s*\(\s*["\'](?:next|url|redirect)["\']',
+        r'window\.location(?:\.href)?\s*=\s*(?:urlParams|searchParams|params)',
+    ]
+    redirect_match = next((re.search(p, code, re.IGNORECASE) for p in open_redirect_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if redirect_match:
+        findings.append({
+            "id": "open_redirect_vulnerability",
+            "name": "Open Redirect with User-Controlled Parameter (CWE-601)",
+            "severity": "medium",
+            "category": "Open Redirect",
+            "technical": (
+                "Application performs a redirect using a destination parameter provided by the user without validation. "
+                "Attackers can construct links like 'https://your-site.com/login?next=https://evil-phishing.com'."
+            ),
+            "business": (
+                "Open redirects trick users into believing they are visiting your legitimate trusted site, "
+                "before seamlessly forwarding them to credential harvesting phishing domains."
+            ),
+            "evidence": redirect_match.group(0)[:80],
+            "fix": (
+                "// SAFE — Only allow relative paths:\n"
+                "const nextUrl = req.query.next || '/dashboard';\n"
+                "if (!nextUrl.startsWith('/') || nextUrl.startsWith('//')) {\n"
+                "  return res.redirect('/dashboard');\n"
+                "}\n"
+                "res.redirect(nextUrl);"
+            )
+        })
+
+    # ── 30. ReDoS (Regular Expression Denial of Service) ──────────────────────
+    redos_patterns = [
+        r'new\s+RegExp\s*\(\s*(?:req\.|request\.|query\.|body\.|params\.)',
+        r're\.compile\s*\(\s*(?:request\.|req\.|params\.)',
+    ]
+    redos_match = next((re.search(p, code, re.IGNORECASE) for p in redos_patterns if re.search(p, code, re.IGNORECASE)), None)
+    if redos_match:
+        findings.append({
+            "id": "redos_user_pattern",
+            "name": "Dynamic Regex Compilation from User Input — ReDoS Risk (CWE-1333)",
+            "severity": "high",
+            "category": "Denial of Service",
+            "technical": (
+                "Constructing RegExp instances directly from user input without escaping or length limits. "
+                "Attackers can submit catastrophic backtracking patterns (e.g. (a+)+$) that lock up the NodeJS event loop "
+                "or Python worker thread at 100% CPU."
+            ),
+            "business": (
+                "A single request with a malicious regex pattern can hang your entire Node.js single-threaded server, "
+                "causing a complete Denial of Service (DoS) for all users."
+            ),
+            "evidence": redos_match.group(0)[:80],
+            "fix": (
+                "// SAFE — Escape regex special characters or use plain string search:\n"
+                "function escapeRegex(string) {\n"
+                "  return string.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n"
+                "}\n"
+                "const safeRegex = new RegExp(escapeRegex(userInput), 'i');"
+            )
+        })
         findings.append({
             "id": "api_looks_ok",
             "name": "No Obvious API Route Issues Detected",
