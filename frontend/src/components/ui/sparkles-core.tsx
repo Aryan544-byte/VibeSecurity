@@ -204,7 +204,7 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
 
   // Draw 4-pointed radiant star sparkle
   const drawStar = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
-    const starR = r * 1.8;
+    const starR = r * 2.2;
     ctx.beginPath();
     ctx.moveTo(x, y - starR);
     ctx.quadraticCurveTo(x, y, x + starR, y);
@@ -217,8 +217,8 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
 
   // Draw 4-pointed cross starlet
   const drawCross = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
-    const armW = Math.max(0.65, r * 0.28);
-    const armL = r * 1.5;
+    const armW = Math.max(0.8, r * 0.32);
+    const armL = r * 1.8;
     ctx.beginPath();
     ctx.rect(x - armW / 2, y - armL, armW, armL * 2);
     ctx.rect(x - armL, y - armW / 2, armL * 2, armW);
@@ -251,7 +251,7 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
       const computedCount =
         particleCount !== undefined
           ? particleCount
-          : Math.min(50, Math.max(8, Math.floor(((w * h) / (650 * 650)) * Math.min(particleDensity, 12))));
+          : Math.min(85, Math.max(25, Math.floor(((w * h) / (450 * 450)) * Math.min(particleDensity, 16))));
 
       particlesRef.current = Array.from({ length: computedCount }, () =>
         createParticle(w, h)
