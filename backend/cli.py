@@ -175,7 +175,7 @@ def main():
         try:
             import subprocess
             out = subprocess.check_output(
-                ["git", "diff", "--name-only", "HEAD~1", "HEAD"],
+                ["git", "log", "-1", "--name-only", "--pretty="],
                 stderr=subprocess.DEVNULL,
                 text=True
             )
@@ -186,6 +186,10 @@ def main():
                 total_files = 0
                 for rf in raw_files:
                     p = Path(rf)
+                    if any(part in IGNORE_DIRS for part in p.parts):
+                        continue
+                    if p.name.startswith("mock_") or p.name.startswith("test_"):
+                        continue
                     if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
                         total_files += 1
                         findings.extend(scan_file(p))
@@ -230,6 +234,7 @@ def main():
 
     if args.json:
         print(json.dumps(report_data, indent=2))
+        notify_realtime_stream(critical_count, high_count, findings, total_files)
         _check_exit(critical_count, high_count, medium_count, args.fail_on)
         return
 
@@ -269,10 +274,10 @@ def main():
 def notify_realtime_stream(critical_count: int, high_count: int, findings: list, total_files: int):
     """
     Broadcasts CI/CD push results to VibeSecurity web Dashboard in real-time
-    via Supabase Realtime WebSocket broadcast endpoint.
+    via Supabase Realtime WebSocket broadcast.
     """
     try:
-        import urllib.request
+        import subprocess
         import time
 
         is_safe = (critical_count == 0 and high_count == 0)
@@ -290,6 +295,38 @@ def notify_realtime_stream(critical_count: int, high_count: int, findings: list,
             cwe = first_f.get("cwe", "CWE-Security")
             threat = f"{cwe}: {first_f.get('name', 'Vulnerability detected')} in {first_f.get('file', 'code')}"
 
+        incident_payload = {
+            "id": inc_id,
+            "type": "safe" if is_safe else "malicious",
+            "threat": threat,
+            "repo": repo,
+            "branch": branch,
+            "committer": committer,
+            "time": "Just now",
+            "cwe": cwe
+        }
+
+        # 1. Primary: Deliver via notify_realtime.js WebSocket connection
+        script_path = Path(__file__).resolve().parent / "notify_realtime.js"
+        if script_path.exists():
+            try:
+                import base64
+                b64_payload = base64.b64encode(json.dumps(incident_payload).encode("utf-8")).decode("ascii")
+                res = subprocess.run(
+                    ["node", str(script_path), b64_payload],
+                    capture_output=True,
+                    text=True,
+                    timeout=8
+                )
+                if res.returncode == 0:
+                    print(f"{CYAN}📡 [Realtime Sync] WebSocket broadcast delivered to Dashboard ({inc_id}){RESET}")
+                    return
+                else:
+                    print(f"[Realtime Sync] Node script failed: {res.stderr.strip() or res.stdout.strip()}")
+            except Exception as e:
+                print(f"[Realtime Sync] Process error: {e}")
+
+        # 2. Secondary fallback: HTTP broadcast
         payload = {
             "messages": [
                 {
@@ -298,21 +335,12 @@ def notify_realtime_stream(critical_count: int, high_count: int, findings: list,
                     "payload": {
                         "type": "broadcast",
                         "event": "live_incident",
-                        "payload": {
-                            "id": inc_id,
-                            "type": "safe" if is_safe else "malicious",
-                            "threat": threat,
-                            "repo": repo,
-                            "branch": branch,
-                            "committer": committer,
-                            "time": "Just now",
-                            "cwe": cwe
-                        }
+                        "payload": incident_payload
                     }
                 }
             ]
         }
-
+        import urllib.request
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             "https://odqoobyxovzqzxhevnaq.supabase.co/realtime/v1/api/broadcast",
@@ -322,10 +350,9 @@ def notify_realtime_stream(critical_count: int, high_count: int, findings: list,
                 "Content-Type": "application/json"
             }
         )
-        res = urllib.request.urlopen(req, timeout=5)
-        if res.status in (200, 202):
-            print(f"{CYAN}📡 [Realtime Sync] Broadcast sent to VibeSecurity Dashboard ({inc_id}){RESET}")
-    except Exception as e:
+        urllib.request.urlopen(req, timeout=4)
+        print(f"{CYAN}📡 [Realtime Sync] Broadcast sent to VibeSecurity Dashboard ({inc_id}){RESET}")
+    except Exception:
         pass
 
 
