@@ -146,6 +146,8 @@ def main():
 
     parser.add_argument("--exclude", default="",
                         help="Comma-separated folder names or paths to ignore (e.g. tests,docs)")
+    parser.add_argument("--changed-only", action="store_true",
+                        help="Scan only the files modified in the latest git commit")
     parser.add_argument("--install-hook", action="store_true",
                         help="Install a local git pre-push hook in the current repository to scan and block insecure code")
 

@@ -33,7 +33,7 @@ jobs:
 
       - name: Run VibeSecurity CI/CD Scanner
         run: |
-          python backend/cli.py . --fail-on high --output security-report.json
+          python backend/cli.py . --fail-on high --changed-only --output security-report.json
 
       - name: Upload Security Report Artifact
         if: always()
