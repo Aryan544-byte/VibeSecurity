@@ -667,7 +667,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       composerPlaceholder={category.placeholder}
       accentColor={getAccentHex(category.id)}
       onClearChat={handleResetChat}
-      className="h-full border-none bg-transparent"
+      className="h-full flex-1 border-none bg-transparent rounded-none"
     />
   );
 }
@@ -968,7 +968,7 @@ const Audit = () => {
             {/* Chat container */}
             <div
               className={cn(
-                "flex-1 rounded-b-[24px] border border-t-0",
+                "flex-1 flex flex-col rounded-b-[24px] border border-t-0",
                 activeCategory.borderColor,
                 "bg-[#0B1015]/95 shadow-2xl backdrop-blur-xl overflow-hidden"
               )}
@@ -978,8 +978,8 @@ const Audit = () => {
                 <div
                   key={cat.id}
                   className={cn(
-                    "h-full transition-all duration-300",
-                    activeTab === cat.id ? "block" : "hidden"
+                    "flex-1 flex flex-col h-full transition-all duration-300",
+                    activeTab === cat.id ? "flex" : "hidden"
                   )}
                   style={{ height: "100%" }}
                 >

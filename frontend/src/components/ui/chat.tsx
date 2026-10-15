@@ -602,7 +602,7 @@ export const ChatMessages: React.FC<ChatMessagesProps> = ({
     <div
       ref={containerRef}
       onScroll={handleScroll}
-      className={cn('flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3 sm:space-y-4', className)}
+      className={cn('flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 space-y-3 sm:space-y-4', className)}
     >
       {messages.map((msg) => (
         <ChatMessage key={msg.id} message={msg} />
@@ -675,7 +675,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   }, [input]);
 
   return (
-    <div className={cn('p-3 sm:p-4 border-t border-neutral-200/80 dark:border-white/5 bg-white dark:bg-[#070B0E]', className)}>
+    <div className={cn('p-3 sm:p-4 border-t border-neutral-200/80 dark:border-white/5 bg-white dark:bg-[#070B0E] mt-auto shrink-0', className)}>
       {/* Selected attachments chips */}
       <AnimatePresence>
         {attachments.length > 0 && (
@@ -845,14 +845,14 @@ export const Chat: React.FC<ChatProps> = ({
           ...(accentColor ? ({ '--accent-custom': accentColor } as React.CSSProperties) : {}),
         }}
         className={cn(
-          'w-full h-[500px] sm:h-[600px] flex rounded-2xl border border-neutral-200/80 dark:border-neutral-800 bg-white dark:bg-[#121214] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden transition-colors font-sans',
+          'w-full h-full flex-1 flex flex-col rounded-2xl border border-neutral-200/80 dark:border-neutral-800 bg-white dark:bg-[#121214] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden transition-colors font-sans',
           className
         )}
       >
         {children || (
           <>
             {threads && threads.length > 0 && <ChatSidebar />}
-            <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-[#0B1015]">
+            <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-[#0B1015] h-full overflow-hidden">
               <ChatHeader
                 title={headerTitle}
                 subtitle={headerSubtitle}
