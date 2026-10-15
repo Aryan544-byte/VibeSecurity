@@ -80,3 +80,33 @@ Models load **sequentially** (never simultaneously). Peak VRAM: ~2.5 GB.
 | **Starter** | Free | URL scan, issue names + severity, 3 scans/day |
 | **Pro** | $15/mo | Unlimited scans, AI fixes, code paste, PDF export, GitHub monitoring |
 | **Team** | $49/mo | 10 projects, white-label reports, Slack/email alerts |
+
+## 🚀 CI/CD & Local Terminal Security Validation
+
+### 1. Local Terminal (Pre-Push Hook)
+Block vulnerable AI-generated code right inside your terminal before it leaves your machine:
+```bash
+python backend/cli.py --install-hook
+```
+Now, whenever you run `git push`:
+- Scans all files against 30+ CWE Top 25 & OWASP rules in ~1 second.
+- Prints exact vulnerability details, line numbers, and instant fixes in your terminal.
+- Automatically aborts the push if Critical/High vulnerabilities exist.
+
+### 2. GitHub Actions CI/CD Plugin
+Add `.github/workflows/security-scan.yml` to your repository:
+```yaml
+name: VibeSecurity Code Guard
+
+on: [push, pull_request]
+
+jobs:
+  security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Aryan544-byte/VibeSecurity@main
+        with:
+          fail-on: 'high'
+```
+Any PR containing insecure AI code will be blocked with a red ❌ failure on GitHub!
