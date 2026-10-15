@@ -4,6 +4,7 @@ import { Shield, Check, X, Plus, Minus } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
+import { GlitchText } from "@/components/ui/glitch-text";
 import { cn } from "@/lib/utils";
 
 const faqs = [
@@ -38,23 +39,30 @@ export default function Pricing() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A0E] text-foreground font-sans">
+    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans relative">
       <NavBar />
 
       {/* Header Section */}
-      <div className="pt-20 pb-12 px-4 text-center">
-        <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white mb-4">
-          Choose your plan
-        </h1>
+      <div className="pt-20 pb-12 px-4 text-center relative z-10">
+        <GlitchText
+          text="Choose your plan"
+          variant="rgb-split"
+          color1="#00D68F"
+          color2="#38BDF8"
+          intensity="medium"
+          repeatDelay={4}
+          as="h1"
+          className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white mb-4"
+        />
         <p className="text-[#8B8BA7] max-w-xl mx-auto">
           Start free and upgrade when you need advanced scanning, unlimited audits, and priority support.
         </p>
       </div>
 
       {/* Pricing Cards */}
-      <div className="max-w-6xl mx-auto px-4 grid lg:grid-cols-3 gap-8 mb-24">
+      <div className="max-w-6xl mx-auto px-4 grid lg:grid-cols-3 gap-8 mb-24 relative z-10">
         {/* Free Plan */}
-        <div className="rounded-2xl border border-[#1E1E2E] bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm">
+        <div className="rounded-[28px] border border-[#1E1E2E] bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm transition-all duration-300 hover:border-white/20 hover:shadow-[0_0_24px_-8px_rgba(255,255,255,0.1)]">
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-white mb-2">Free</h2>
             <p className="text-sm text-[#8B8BA7]">
@@ -67,7 +75,7 @@ export default function Pricing() {
           </div>
           <button
             onClick={() => navigate("/login")}
-            className="w-full py-3 px-6 rounded-full border border-[#1E1E2E] bg-[#16161F] text-white font-bold transition-colors hover:bg-white/[0.02] mb-8 cursor-pointer"
+            className="w-full py-3 px-6 rounded-full border border-[#1E1E2E] bg-[#16161F] text-white font-bold transition-all duration-300 hover:bg-white/[0.05] hover:border-white/20 hover:scale-[1.02] active:scale-[0.98] mb-8 cursor-pointer"
           >
             Start free
           </button>
@@ -98,7 +106,7 @@ export default function Pricing() {
         </div>
 
         {/* Pro Plan */}
-        <div className="rounded-2xl border border-[#00D68F]/30 bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm relative shadow-[0_0_40px_-10px_rgba(0,214,143,0.15)]">
+        <div className="rounded-[28px] border border-[#00D68F]/30 bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm relative shadow-[0_0_40px_-10px_rgba(0,214,143,0.25)] transition-all duration-300 hover:shadow-[0_0_60px_-8px_rgba(0,214,143,0.35)]">
           <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-[#00D68F]/20 text-[#00D68F] px-4 py-1 rounded-full text-xs font-bold border border-[#00D68F]/30">
             Most Popular
           </div>
@@ -122,7 +130,7 @@ export default function Pricing() {
           </NeonEdgeButton>
           <button
             onClick={() => navigate("/login?plan=pro&period=1week")}
-            className="w-full py-2.5 px-6 rounded-full border border-[#00D68F]/30 bg-transparent text-[#00D68F] text-sm font-semibold transition-colors hover:bg-[#00D68F]/10 mb-8 cursor-pointer"
+            className="w-full py-2.5 px-6 rounded-full border border-[#00D68F]/30 bg-transparent text-[#00D68F] text-sm font-semibold transition-all duration-300 hover:bg-[#00D68F]/10 hover:scale-[1.02] active:scale-[0.98] mb-8 cursor-pointer"
           >
             Start 1-Week Trial for $5
           </button>
@@ -144,7 +152,7 @@ export default function Pricing() {
         </div>
 
         {/* Enterprise Plan */}
-        <div className="rounded-2xl border border-[#1E1E2E] bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm">
+        <div className="rounded-[28px] border border-[#1E1E2E] bg-[#111118]/80 p-8 flex flex-col backdrop-blur-sm transition-all duration-300 hover:border-amber-500/20 hover:shadow-[0_0_24px_-8px_rgba(245,158,11,0.1)]">
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-white mb-2">Enterprise</h2>
             <p className="text-sm text-[#8B8BA7]">
@@ -181,9 +189,17 @@ export default function Pricing() {
       </div>
 
       {/* Plan Comparison */}
-      <div className="max-w-4xl mx-auto px-4 mb-24">
-        <h2 className="text-2xl font-bold text-center text-white mb-8">Plan Comparison</h2>
-        <div className="bg-[#111118]/80 border border-[#1E1E2E] rounded-2xl overflow-hidden backdrop-blur-sm">
+      <div className="max-w-4xl mx-auto px-4 mb-24 relative z-10">
+        <GlitchText
+          text="Plan Comparison"
+          variant="vhs"
+          color1="#38BDF8"
+          intensity="low"
+          repeatDelay={6}
+          as="h2"
+          className="text-2xl font-bold text-center text-white mb-8 block"
+        />
+        <div className="bg-[#111118]/80 border border-[#1E1E2E] rounded-[24px] overflow-hidden backdrop-blur-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
@@ -248,13 +264,21 @@ export default function Pricing() {
       </div>
 
       {/* FAQ */}
-      <div className="max-w-3xl mx-auto px-4 mb-24">
-        <h2 className="text-2xl font-bold text-center text-white mb-8">Frequently Asked Questions</h2>
+      <div className="max-w-3xl mx-auto px-4 mb-24 relative z-10">
+        <GlitchText
+          text="Frequently Asked Questions"
+          variant="scramble"
+          color1="#00D68F"
+          intensity="low"
+          repeatDelay={7}
+          as="h2"
+          className="text-2xl font-bold text-center text-white mb-8 block"
+        />
         <div className="space-y-3">
           {faqs.map((faq, i) => (
             <div
               key={i}
-              className="border border-[#1E1E2E] bg-[#111118]/80 rounded-xl overflow-hidden backdrop-blur-sm"
+              className="border border-[#1E1E2E] bg-[#111118]/80 rounded-[20px] overflow-hidden backdrop-blur-sm transition-all duration-300 hover:border-white/15"
             >
               <button
                 onClick={() => toggleFaq(i)}
@@ -278,7 +302,7 @@ export default function Pricing() {
       </div>
 
       {/* Bottom CTA */}
-      <div className="text-center pb-24 px-4">
+      <div className="text-center pb-24 px-4 relative z-10">
         <p className="text-sm text-[#8B8BA7] mb-4">Still not sure? Start with a free scan.</p>
         <NeonEdgeButton
           onClick={() => navigate("/audit")}

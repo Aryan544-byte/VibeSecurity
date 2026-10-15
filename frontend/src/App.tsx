@@ -18,6 +18,7 @@ import Privacy from "./pages/Privacy.tsx";
 import Terms from "./pages/Terms.tsx";
 import Contact from "./pages/Contact.tsx";
 import { ScrollToTop } from "./components/ScrollToTop.tsx";
+import { StarBackground } from "./components/StarBackground.tsx";
 
 const queryClient = new QueryClient();
 
@@ -50,21 +51,24 @@ const App = () => {
         <Sonner />
         <BrowserRouter>
           <ScrollToTop />
-          
-          {/* Ambient Cyber Sparkles Background across Every Single Page */}
-          <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden">
+
+          {/* Global Star Field — vivid twinkling stars visible on every page */}
+          <StarBackground />
+
+          {/* Ambient Cyber Sparkles — subtle particles layered on top */}
+          <div className="fixed inset-0 pointer-events-none z-[1] overflow-hidden">
             <SparklesCore
               id="global-sparkles-ambient"
               background="transparent"
-              minSize={0.6}
-              maxSize={1.8}
-              particleDensity={28}
+              minSize={0.5}
+              maxSize={1.4}
+              particleDensity={18}
               className="w-full h-full"
               particleColors={["#00D68F", "#38BDF8", "#FFFFFF"]}
-              speed={0.35}
+              speed={0.3}
               twinkle
               interactive={false}
-              opacity={0.38}
+              opacity={0.45}
             />
           </div>
 

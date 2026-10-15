@@ -73,7 +73,7 @@ const Index = () => {
   }, [navigate]);
 
   return (
-    <div className="relative min-h-screen bg-[#060A0E]">
+    <div className="relative min-h-screen bg-[#060A0E]/95">
       <NavBar />
 
       {/* HERO SECTION */}
@@ -81,14 +81,32 @@ const Index = () => {
         <AnimatedBackground />
         
         {/* Blue/Cyan radial overlay to mimic the bright network mesh */}
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-[#00D68F]/10 via-[#060A0E]/80 to-[#060A0E]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-[#00D68F]/10 via-[#060A0E]/70 to-[#060A0E]" />
 
         <div className="container relative z-10 mx-auto flex flex-col items-center px-6 text-center animate-fade-in-up">
 
-
-          <h1 className="max-w-4xl text-5xl font-extrabold tracking-tight sm:text-7xl text-white">
-            Your Code’s Security,<br />
-            Automated
+          <h1 className="max-w-4xl text-5xl font-extrabold tracking-tight sm:text-7xl">
+            <GlitchText
+              text="Your Code's Security,"
+              variant="rgb-split"
+              color1="#00D68F"
+              color2="#38BDF8"
+              intensity="medium"
+              repeatDelay={4}
+              as="span"
+              className="text-5xl font-extrabold tracking-tight sm:text-7xl text-white"
+            />
+            <br />
+            <GlitchText
+              text="Automated"
+              variant="slice"
+              color1="#00D68F"
+              color2="#38BDF8"
+              intensity="high"
+              repeatDelay={3.5}
+              as="span"
+              className="text-5xl font-extrabold tracking-tight sm:text-7xl text-white"
+            />
           </h1>
           <p className="mt-6 max-w-2xl text-lg text-[#8B8BA7]">
             VibeSecurity scans your web apps for vulnerabilities before malicious hackers can exploit them. Built for developers who ship fast.
@@ -105,7 +123,7 @@ const Index = () => {
             </NeonEdgeButton>
             <a
               href="#how-it-works"
-              className="flex h-12 items-center justify-center rounded-full border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all hover:border-[#8B8BA7]/30 hover:text-white"
+              className="flex h-12 items-center justify-center rounded-full border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all duration-300 hover:border-[#00D68F]/40 hover:text-white hover:bg-[#111118]/90 hover:scale-105 active:scale-95"
             >
               See How It Works
             </a>
@@ -119,7 +137,7 @@ const Index = () => {
       </section>
 
       {/* GLITCH TEXT CYBER THREAT TICKER */}
-      <section className="relative overflow-hidden border-y border-white/10 bg-[#070C10] py-7 z-10 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+      <section className="relative overflow-hidden border-y border-white/10 bg-[#070C10]/90 py-7 z-10 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
         <div className="container mx-auto px-4 flex flex-col items-center justify-center gap-3 select-none">
           {/* Main Cyber Glitch Row */}
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center">
@@ -196,10 +214,19 @@ const Index = () => {
       </section>
 
       {/* WHAT VIBEGUARD SCANS FOR */}
-      <section className="bg-[#060A0E] py-24">
+      <section className="bg-[#060A0E]/95 py-24 relative z-10">
         <div className="container mx-auto px-6">
           <div className="mb-16 text-center">
-            <h2 className="text-3xl font-bold sm:text-4xl">What VibeSecurity Scans For</h2>
+            <GlitchText
+              text="What VibeSecurity Scans For"
+              variant="rgb-split"
+              color1="#00D68F"
+              color2="#38BDF8"
+              intensity="low"
+              repeatDelay={5}
+              as="h2"
+              className="text-3xl font-bold sm:text-4xl text-white"
+            />
             <p className="mt-4 text-muted-foreground max-w-2xl mx-auto">
               Comprehensive security checks designed for modern web stacks - React, Next.js, Supabase, Firebase, and more.
             </p>
@@ -209,9 +236,9 @@ const Index = () => {
             {features.map((f, i) => (
               <div 
                 key={i} 
-                className="group relative rounded-xl border border-border bg-card/40 p-6 backdrop-blur-sm transition-all hover:border-primary/50"
+                className="group relative rounded-[24px] border border-border bg-card/40 p-6 backdrop-blur-sm transition-all duration-300 hover:border-primary/50 hover:shadow-[0_0_30px_-10px_rgba(0,214,143,0.3)] hover:scale-[1.02] hover:-translate-y-1"
               >
-                <div className={cn("mb-4 flex h-10 w-10 items-center justify-center rounded-lg", f.badgeColor)}>
+                <div className={cn("mb-4 flex h-10 w-10 items-center justify-center rounded-full", f.badgeColor)}>
                   {f.icon}
                 </div>
                 <h3 className="mb-2 text-lg font-bold">{f.title}</h3>
@@ -223,10 +250,19 @@ const Index = () => {
       </section>
 
       {/* HOW IT WORKS */}
-      <section id="how-it-works" className="border-t border-border/40 bg-[#0A0D14] py-24">
+      <section id="how-it-works" className="border-t border-border/40 bg-[#0A0D14]/95 py-24 relative z-10">
         <div className="container mx-auto px-6">
           <div className="mb-16 text-center">
-            <h2 className="text-3xl font-bold sm:text-4xl">How It Works</h2>
+            <GlitchText
+              text="How It Works"
+              variant="slice"
+              color1="#38BDF8"
+              color2="#00D68F"
+              intensity="medium"
+              repeatDelay={4}
+              as="h2"
+              className="text-3xl font-bold sm:text-4xl text-white"
+            />
             <p className="mt-4 text-muted-foreground">
               Three simple steps to secure your application.
             </p>
@@ -234,7 +270,7 @@ const Index = () => {
 
           <div className="relative mx-auto max-w-5xl">
             {/* Connecting line */}
-            <div className="absolute left-[15%] right-[15%] top-12 hidden h-[2px] bg-border md:block" />
+            <div className="absolute left-[15%] right-[15%] top-12 hidden h-[2px] bg-gradient-to-r from-[#00D68F]/20 via-[#00D68F]/60 to-[#00D68F]/20 md:block" />
 
             <div className="grid gap-10 text-center md:grid-cols-3">
               {[
@@ -242,9 +278,9 @@ const Index = () => {
                 { n: "02", icon: Scan, title: "Real-Time Scan", desc: "Our engine runs deep vulnerability checks in real-time. Watch live as findings are uncovered." },
                 { n: "03", icon: FileText, title: "Get Your Report", desc: "Receive a detailed security report with severity ratings, code snippets, and fix recommendations." }
               ].map((step, i) => (
-                <div key={i} className="relative z-10 flex flex-col items-center">
-                  <div className="relative mb-6 flex h-24 w-24 items-center justify-center rounded-2xl bg-card border border-border shadow-card">
-                    <step.icon className="h-8 w-8 text-primary" />
+                <div key={i} className="relative z-10 flex flex-col items-center group">
+                  <div className="relative mb-6 flex h-24 w-24 items-center justify-center rounded-full bg-card border border-border shadow-card transition-all duration-300 group-hover:border-primary/60 group-hover:shadow-[0_0_30px_-8px_rgba(0,214,143,0.5)]">
+                    <step.icon className="h-8 w-8 text-primary transition-transform duration-300 group-hover:scale-110" />
                     <span className="absolute -top-3 -right-3 flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
                       {step.n}
                     </span>
@@ -259,27 +295,27 @@ const Index = () => {
       </section>
 
       {/* STATS */}
-      <section className="border-y border-border/40 bg-[#060A0E] py-16">
+      <section className="border-y border-border/40 bg-[#060A0E]/95 py-16 relative z-10">
         <div className="container mx-auto px-6">
           <div className="grid grid-cols-2 gap-8 text-center md:grid-cols-4">
-            <div>
+            <div className="group">
               <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
-              <div className="text-3xl font-bold">10,000+</div>
+              <div className="text-3xl font-bold transition-all duration-300 group-hover:text-primary">10,000+</div>
               <div className="text-sm text-muted-foreground">Apps Scanned</div>
             </div>
-            <div>
+            <div className="group">
               <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
-              <div className="text-3xl font-bold">2.4M+</div>
+              <div className="text-3xl font-bold transition-all duration-300 group-hover:text-primary">2.4M+</div>
               <div className="text-sm text-muted-foreground">Vulnerabilities Found</div>
             </div>
-            <div>
+            <div className="group">
               <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
-              <div className="text-3xl font-bold">99.9%</div>
+              <div className="text-3xl font-bold transition-all duration-300 group-hover:text-primary">99.9%</div>
               <div className="text-sm text-muted-foreground">Uptime</div>
             </div>
-            <div>
+            <div className="group">
               <div className="mb-2 flex justify-center text-primary"><Shield className="h-6 w-6" /></div>
-              <div className="text-3xl font-bold">5,000+</div>
+              <div className="text-3xl font-bold transition-all duration-300 group-hover:text-primary">5,000+</div>
               <div className="text-sm text-muted-foreground">Developers Trust Us</div>
             </div>
           </div>
@@ -287,9 +323,18 @@ const Index = () => {
       </section>
 
       {/* CTA */}
-      <section className="bg-[#0A0D14] py-24">
+      <section className="bg-[#0A0D14]/95 py-24 relative z-10">
         <div className="container mx-auto px-6 text-center">
-          <h2 className="text-4xl font-bold sm:text-5xl">Ready to Secure Your App?</h2>
+          <GlitchText
+            text="Ready to Secure Your App?"
+            variant="rgb-split"
+            color1="#00D68F"
+            color2="#38BDF8"
+            intensity="medium"
+            repeatDelay={3}
+            as="h2"
+            className="text-4xl font-bold sm:text-5xl text-white"
+          />
           <p className="mt-6 text-lg text-muted-foreground">
             Run your first scan in under 60 seconds. No setup required.
           </p>

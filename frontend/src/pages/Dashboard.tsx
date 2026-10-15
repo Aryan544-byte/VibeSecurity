@@ -17,6 +17,7 @@ import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { AdvancedDataTable, type ColumnDef } from "@/components/ui/advanced-data-table";
 import { Badge } from "@/components/ui/badge";
+import { GlitchText } from "@/components/ui/glitch-text";
 import { cn } from "@/lib/utils";
 import {
   LineChart,
@@ -286,15 +287,22 @@ export default function Dashboard() {
 
   if (!isPro) {
     return (
-      <div className="min-h-screen bg-[#060A0E] text-foreground flex flex-col font-sans">
+      <div className="min-h-screen bg-[#060A0E]/95 text-foreground flex flex-col font-sans">
         <NavBar />
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fade-in-up">
-          <div className="mb-6 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl shadow-glow">
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fade-in-up relative z-10">
+          <div className="mb-6 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full shadow-glow">
             <img src="/logo.png" alt="Logo" className="h-full w-full object-cover" />
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white mb-2">
-            Advanced Dashboard
-          </h1>
+          <GlitchText
+            text="Advanced Dashboard"
+            variant="rgb-split"
+            color1="#00D68F"
+            color2="#38BDF8"
+            intensity="medium"
+            repeatDelay={4}
+            as="h1"
+            className="text-3xl font-extrabold tracking-tight text-white mb-2"
+          />
           <p className="text-[#8B8BA7] max-w-md mx-auto mb-8">
             Detailed security analytics, scan history, and trend reports are available on Pro and Enterprise plans.
           </p>
@@ -323,7 +331,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#060A0E] text-foreground font-sans">
+    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans">
       <NavBar />
       
       <div className="container mx-auto px-6 py-12 relative">
@@ -332,7 +340,16 @@ export default function Dashboard() {
           {/* HEADER */}
           <div className="mb-10 flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div>
-              <h1 className="text-4xl font-extrabold tracking-tight">Dashboard</h1>
+              <GlitchText
+                text="Dashboard"
+                variant="rgb-split"
+                color1="#00D68F"
+                color2="#38BDF8"
+                intensity="low"
+                repeatDelay={5}
+                as="h1"
+                className="text-4xl font-extrabold tracking-tight text-white"
+              />
               <p className="mt-2 text-muted-foreground">Your security posture overview and scan history.</p>
             </div>
             <NeonEdgeButton
@@ -376,10 +393,10 @@ export default function Dashboard() {
           {/* 4 STATS CARDS */}
           <div className="mb-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {/* Total Scans */}
-            <div className="flex flex-col justify-between rounded-xl border border-border bg-[#111118]/80 p-5">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-sm">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 TOTAL SCANS
-                <div className="flex h-6 w-6 items-center justify-center rounded bg-primary/10 text-primary">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <Shield className="h-3.5 w-3.5" />
                 </div>
               </div>
@@ -390,10 +407,10 @@ export default function Dashboard() {
             </div>
             
             {/* Avg Risk Score */}
-            <div className="flex flex-col justify-between rounded-xl border border-border bg-[#111118]/80 p-5">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-sm">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 AVG RISK SCORE
-                <div className="flex h-6 w-6 items-center justify-center rounded bg-primary/10 text-primary">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <Shield className="h-3.5 w-3.5" />
                 </div>
               </div>
@@ -404,10 +421,10 @@ export default function Dashboard() {
             </div>
 
             {/* Critical Issues */}
-            <div className="flex flex-col justify-between rounded-xl border border-border bg-[#111118]/80 p-5">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-severity-critical/40 hover:shadow-[0_0_20px_-8px_rgba(255,71,87,0.2)] backdrop-blur-sm">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 CRITICAL ISSUES
-                <div className="flex h-6 w-6 items-center justify-center rounded bg-severity-critical/10 text-severity-critical">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-severity-critical/10 text-severity-critical">
                   <AlertTriangle className="h-3.5 w-3.5" />
                 </div>
               </div>
@@ -418,10 +435,10 @@ export default function Dashboard() {
             </div>
 
             {/* Avg Duration */}
-            <div className="flex flex-col justify-between rounded-xl border border-border bg-[#111118]/80 p-5">
+            <div className="flex flex-col justify-between rounded-[20px] border border-border bg-[#111118]/80 p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-[0_0_20px_-8px_rgba(0,214,143,0.3)] backdrop-blur-sm">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 AVG DURATION
-                <div className="flex h-6 w-6 items-center justify-center rounded bg-primary/10 text-primary">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <Clock className="h-3.5 w-3.5" />
                 </div>
               </div>
@@ -435,7 +452,7 @@ export default function Dashboard() {
           {/* MIDDLE ROW: Trend & Posture */}
           <div className="mb-6 grid gap-6 lg:grid-cols-3">
             {/* Line Chart */}
-            <div className="flex flex-col rounded-xl border border-border bg-[#111118]/80 p-6 lg:col-span-2">
+            <div className="flex flex-col rounded-[20px] border border-border bg-[#111118]/80 p-6 lg:col-span-2 backdrop-blur-sm">
               <h3 className="text-sm font-bold">Risk Score Trend</h3>
               <p className="text-xs text-muted-foreground">Last {trendData.length} scans / 7 days</p>
               <div className="mt-6 h-[250px] w-full">
@@ -474,7 +491,7 @@ export default function Dashboard() {
             </div>
 
             {/* Donut Chart */}
-            <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-[#111118]/80 p-6">
+            <div className="flex flex-col items-center justify-center rounded-[20px] border border-border bg-[#111118]/80 p-6 backdrop-blur-sm">
               <div className="w-full text-left">
                 <h3 className="text-sm font-bold">Current Posture</h3>
               </div>
@@ -517,7 +534,7 @@ export default function Dashboard() {
           </div>
 
           {/* FINDINGS BY CATEGORY (Bar Chart) */}
-          <div className="mb-6 rounded-xl border border-border bg-[#111118]/80 p-6">
+          <div className="mb-6 rounded-[20px] border border-border bg-[#111118]/80 p-6 backdrop-blur-sm">
             <h3 className="text-sm font-bold">Findings by Category</h3>
             <p className="text-xs text-muted-foreground mb-6">Distribution across all scans</p>
             <div className="h-[280px] w-full">
@@ -543,7 +560,7 @@ export default function Dashboard() {
           </div>
 
           {/* CONTINUOUS MONITORING */}
-          <div className="mb-6 rounded-xl border border-border bg-[#111118]/80 p-6 relative overflow-hidden">
+          <div className="mb-6 rounded-[20px] border border-border bg-[#111118]/80 p-6 relative overflow-hidden backdrop-blur-sm">
             {!isEnterprise && (
               <ProLockOverlay
                 featureName="Continuous Monitoring"

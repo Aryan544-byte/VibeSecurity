@@ -23,6 +23,7 @@ import { AdBanner } from "@/components/AdBanner";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { Chat, type ChatMessageItem } from "@/components/ui/chat";
+import { GlitchText } from "@/components/ui/glitch-text";
 
 const baseSteps: ScanStep[] = [
   { label: "Connecting to target...", status: "pending" },
@@ -364,7 +365,7 @@ const Audit = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A0E] text-foreground font-sans flex flex-col relative z-10">
+    <div className="min-h-screen bg-[#060A0E]/95 text-foreground font-sans flex flex-col relative z-10">
       <NavBar />
 
       <main className="flex-1 container mx-auto max-w-5xl px-4 py-8 flex flex-col">
@@ -375,9 +376,16 @@ const Audit = () => {
               <Shield className="w-3.5 h-3.5" />
               <span>Interactive Security Scanner</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-white">
-              VibeSecurity Audit Assistant
-            </h1>
+            <GlitchText
+              text="VibeSecurity Audit Assistant"
+              variant="rgb-split"
+              color1="#00D68F"
+              color2="#38BDF8"
+              intensity="low"
+              repeatDelay={5}
+              as="h1"
+              className="text-3xl font-extrabold tracking-tight text-white"
+            />
             <p className="text-sm text-neutral-400 mt-1">
               Send your website URL in the chat below to trigger an automated vulnerability analysis.
             </p>
@@ -396,7 +404,7 @@ const Audit = () => {
         </div>
 
         {/* Chat Component */}
-        <div className="flex-1 min-h-[650px] flex flex-col rounded-2xl border border-white/10 bg-[#0B1015]/95 shadow-2xl backdrop-blur-xl overflow-hidden">
+        <div className="flex-1 min-h-[650px] flex flex-col rounded-[28px] border border-white/10 bg-[#0B1015]/95 shadow-2xl backdrop-blur-xl overflow-hidden">
           <Chat
             messages={messages}
             onSendMessage={handleSendMessage}
@@ -459,7 +467,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
       <AdBanner />
 
       {/* Risk score header */}
-      <div className="grid gap-6 rounded-2xl border border-white/10 bg-[#060A0E]/90 p-5 backdrop-blur-md md:grid-cols-[auto_1fr] shadow-lg">
+      <div className="grid gap-6 rounded-[20px] border border-white/10 bg-[#060A0E]/90 p-5 backdrop-blur-md md:grid-cols-[auto_1fr] shadow-lg">
         <RiskGauge score={result.risk_score} level={result.risk_level} />
         <div className="flex flex-col justify-center gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
@@ -490,7 +498,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
             {stats.map((s) => (
               <div
                 key={s.key}
-                className="rounded-xl border border-white/10 bg-[#141B22] p-2.5 text-center"
+                className="rounded-[12px] border border-white/10 bg-[#141B22] p-2.5 text-center transition-all duration-300 hover:border-primary/30"
               >
                 <div className={cn("font-mono text-xl font-bold tabular-nums", s.color)}>{s.value}</div>
                 <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
@@ -549,7 +557,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
 
       {/* Findings Cards */}
       {currentFiltered.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-[#111118]/80 p-8 text-center">
+        <div className="rounded-[20px] border border-white/10 bg-[#111118]/80 p-8 text-center">
           <SeverityBadge severity="info" className="mx-auto" />
           <p className="mt-3 text-sm text-neutral-400">No findings in this category. Clean posture!</p>
         </div>

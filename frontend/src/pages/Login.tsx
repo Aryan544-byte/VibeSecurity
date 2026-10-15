@@ -7,6 +7,7 @@ import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { SignUp } from "@/components/ui/sign-up";
+import { GlitchText } from "@/components/ui/glitch-text";
 
 export default function Login() {
   const { user, loading: authLoading, signInWithEmail, signUpWithEmail, signInWithGoogle } = useAuth();
@@ -80,7 +81,7 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A0E] flex flex-col font-sans relative z-10">
+    <div className="min-h-screen bg-[#060A0E]/95 flex flex-col font-sans relative z-10">
       <NavBar />
       
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-12">
@@ -95,7 +96,7 @@ export default function Login() {
                   : "Sign up to start securing your applications with VibeSecurity"
               }
               logo={
-                <div className="mb-2 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl shadow-sm border border-white/10 bg-[#111118]">
+                <div className="mb-2 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full shadow-sm border border-white/10 bg-[#111118]">
                   <img src="/logo.png" alt="Logo" className="h-full w-full object-cover" />
                 </div>
               }
@@ -132,13 +133,20 @@ export default function Login() {
             <>
               {/* Header */}
               <div className="mb-8 flex flex-col items-center text-center">
-                <div className="mb-6 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl shadow-sm border border-white/10 bg-[#111118]">
+                <div className="mb-6 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full shadow-sm border border-white/10 bg-[#111118]">
                   <img src="/logo.png" alt="Logo" className="h-full w-full object-cover" />
                 </div>
                 
-                <h1 className="text-3xl font-extrabold tracking-tight text-white">
-                  Welcome back
-                </h1>
+                <GlitchText
+                  text="Welcome back"
+                  variant="rgb-split"
+                  color1="#00D68F"
+                  color2="#38BDF8"
+                  intensity="low"
+                  repeatDelay={5}
+                  as="h1"
+                  className="text-3xl font-extrabold tracking-tight text-white"
+                />
                 
                 {planLabel ? (
                   <p className="mt-2 text-sm text-muted-foreground">
@@ -155,14 +163,14 @@ export default function Login() {
               </div>
 
               {/* Login Card */}
-              <div className="rounded-2xl border border-white/10 bg-[#0B1015]/95 p-8 shadow-2xl backdrop-blur-xl">
+              <div className="rounded-[24px] border border-white/10 bg-[#0B1015]/95 p-8 shadow-2xl backdrop-blur-xl">
                 
                 {/* OAuth Buttons */}
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       onClick={handleGithub}
-                      className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#141B22] px-3 py-2.5 text-xs font-semibold text-white transition-all hover:bg-[#1A232D] hover:border-white/20 active:scale-[0.98]"
+                      className="flex items-center justify-center gap-2 rounded-full border border-white/10 bg-[#141B22] px-3 py-2.5 text-xs font-semibold text-white transition-all duration-300 hover:bg-[#1A232D] hover:border-white/20 hover:scale-105 active:scale-[0.98]"
                     >
                       <Github className="h-4 w-4" />
                       GitHub
@@ -170,7 +178,7 @@ export default function Login() {
                     
                     <button
                       onClick={handleGoogle}
-                      className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#141B22] px-3 py-2.5 text-xs font-semibold text-white transition-all hover:bg-[#1A232D] hover:border-white/20 active:scale-[0.98]"
+                      className="flex items-center justify-center gap-2 rounded-full border border-white/10 bg-[#141B22] px-3 py-2.5 text-xs font-semibold text-white transition-all duration-300 hover:bg-[#1A232D] hover:border-white/20 hover:scale-105 active:scale-[0.98]"
                     >
                       <svg className="h-4 w-4" viewBox="0 0 24 24">
                         <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -208,7 +216,7 @@ export default function Login() {
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@example.com"
                         autoComplete="email"
-                        className="w-full rounded-xl border border-white/10 bg-[#141B22] py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-all focus:border-[#00D68F] focus:bg-[#161F28]"
+                        className="w-full rounded-full border border-white/10 bg-[#141B22] py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-all focus:border-[#00D68F] focus:bg-[#161F28]"
                       />
                     </div>
                   </div>
@@ -231,7 +239,7 @@ export default function Login() {
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
                         autoComplete="current-password"
-                        className="w-full rounded-xl border border-white/10 bg-[#141B22] py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-all focus:border-[#00D68F] focus:bg-[#161F28]"
+                        className="w-full rounded-full border border-white/10 bg-[#141B22] py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-all focus:border-[#00D68F] focus:bg-[#161F28]"
                       />
                     </div>
                   </div>
