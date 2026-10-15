@@ -1,6 +1,9 @@
 # VibeGuard 🛡️
 
-**Security Audit Tool for Vibe-Coded Apps**
+[![VibeSecurity Code Guard](https://github.com/Aryan544-byte/VibeSecurity/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Aryan544-byte/VibeSecurity/actions/workflows/security-scan.yml)
+[![Real-Time Shield](https://img.shields.io/badge/VibeSecurity%20Shield-Active%20%26%20Armed-00D68F)](https://vibe-security.vercel.app/dashboard)
+
+**Security Audit Tool & Real-Time Defense Shield for AI-Coded Apps**
 
 VibeGuard scans apps built with AI coding assistants (Cursor, Copilot, Lovable, Bolt) for critical security vulnerabilities — exposed API keys, RLS misconfigurations, missing rate limiting, and insecure headers.
 
