@@ -20,7 +20,7 @@ import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { AnimatedBackground } from "@/components/AnimatedBackground";
-import { ScrollVelocityText } from "@/components/ui/scrollvelocitytext";
+import { GlitchText } from "@/components/ui/glitch-text";
 import { cn } from "@/lib/utils";
 
 const features = [
@@ -118,25 +118,78 @@ const Index = () => {
         </div>
       </section>
 
-      {/* KINETIC SCROLL VELOCITY TEXT TICKER */}
-      <section className="relative overflow-hidden border-y border-white/10 bg-[#070C10] py-8 z-10">
-        <div className="flex flex-col gap-3 pointer-events-none select-none">
-          <div className="overflow-hidden whitespace-nowrap flex justify-center">
-            <ScrollVelocityText
-              text="⚡ REAL-TIME SECURITY AUDIT • ZERO CONFIG SCANNER • CVE INTELLIGENCE • INSTANT VIBE-CODE PROTECTION •"
-              className="text-xl sm:text-3xl font-extrabold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-[#00D68F] via-[#38BDF8] to-[#00D68F] uppercase"
-              intensity={1.2}
-              expandDistance={500}
-              maxScale={1.25}
+      {/* GLITCH TEXT CYBER THREAT TICKER */}
+      <section className="relative overflow-hidden border-y border-white/10 bg-[#070C10] py-7 z-10 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+        <div className="container mx-auto px-4 flex flex-col items-center justify-center gap-3 select-none">
+          {/* Main Cyber Glitch Row */}
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center">
+            <GlitchText
+              text="⚡ REAL-TIME SECURITY AUDIT"
+              variant="rgb-split"
+              color1="#00D68F"
+              color2="#38BDF8"
+              intensity="medium"
+              repeatDelay={2}
+              className="text-lg sm:text-2xl md:text-3xl font-extrabold tracking-wider text-white uppercase"
+            />
+            <span className="text-white/20 hidden sm:inline select-none">•</span>
+            <GlitchText
+              text="ZERO CONFIG SCANNER"
+              variant="slice"
+              color1="#38BDF8"
+              color2="#00D68F"
+              intensity="high"
+              repeatDelay={3}
+              className="text-lg sm:text-2xl md:text-3xl font-extrabold tracking-wider text-emerald-400 uppercase"
+            />
+            <span className="text-white/20 hidden sm:inline select-none">•</span>
+            <GlitchText
+              text="CVE INTELLIGENCE"
+              variant="rgb-split"
+              color1="#F59E0B"
+              color2="#00D68F"
+              intensity="medium"
+              repeatDelay={2.5}
+              className="text-lg sm:text-2xl md:text-3xl font-extrabold tracking-wider text-white uppercase"
             />
           </div>
-          <div className="overflow-hidden whitespace-nowrap flex justify-center opacity-60">
-            <ScrollVelocityText
-              text="🛡️ SUPABASE RLS • FIREWALL RULES • API SECRETS • OWASP TOP 10 • DEPENDENCY AUDITING •"
-              className="text-xs sm:text-base font-semibold tracking-widest text-[#8B8BA7] uppercase font-mono"
-              intensity={0.8}
-              expandDistance={600}
-              maxScale={1.15}
+
+          {/* Secondary Matrix Scramble & Threat Tokens */}
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 opacity-80">
+            <GlitchText
+              text="🛡️ SUPABASE RLS"
+              variant="scramble"
+              color1="#00D68F"
+              className="text-xs sm:text-sm font-semibold tracking-widest text-[#8B8BA7] uppercase font-mono"
+            />
+            <span className="text-white/15">•</span>
+            <GlitchText
+              text="FIREWALL RULES"
+              variant="vhs"
+              color1="#38BDF8"
+              className="text-xs sm:text-sm font-semibold tracking-widest text-[#8B8BA7] uppercase font-mono"
+            />
+            <span className="text-white/15">•</span>
+            <GlitchText
+              text="API SECRETS"
+              variant="pulse"
+              color1="#00D68F"
+              color2="#F43F5E"
+              className="text-xs sm:text-sm font-semibold tracking-widest text-emerald-400/90 uppercase font-mono"
+            />
+            <span className="text-white/15">•</span>
+            <GlitchText
+              text="OWASP TOP 10"
+              variant="rgb-split"
+              color1="#38BDF8"
+              className="text-xs sm:text-sm font-semibold tracking-widest text-[#8B8BA7] uppercase font-mono"
+            />
+            <span className="text-white/15">•</span>
+            <GlitchText
+              text="DEPENDENCY AUDITING"
+              variant="scramble"
+              color1="#00D68F"
+              className="text-xs sm:text-sm font-semibold tracking-widest text-[#8B8BA7] uppercase font-mono"
             />
           </div>
         </div>
