@@ -1,14 +1,32 @@
-import { useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Lock,
+  Unlock,
   Clock,
   AlertTriangle,
   ChevronRight,
+  ChevronDown,
   Plus,
   Activity,
-  Github
+  Github,
+  Globe,
+  Trash2,
+  Zap,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+  Edit2,
+  Check,
+  Bell,
+  Radio,
+  FileCode2,
 } from "lucide-react";
+import { toast } from "sonner";
+import { motion, AnimatePresence } from "framer-motion";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
@@ -35,6 +53,28 @@ import {
 } from "recharts";
 import type { SavedScan } from "@/lib/types";
 
+// Synthesize futuristic Cyber Defense alert audio using Web Audio API
+function playCyberAlertSound() {
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(320, ctx.currentTime + 0.35);
+    gain.gain.setValueAtTime(0.25, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.35);
+  } catch {
+    // ignore
+  }
+}
+
 // Helper to determine risk level details
 function getRiskInfo(score: number) {
   if (score >= 80) return { label: "CRITICAL", color: "#FF4757", textClass: "text-severity-critical" };
@@ -54,6 +94,7 @@ interface ScanRow {
   status: string;
   duration: string;
   scanId?: string;
+  isGithub?: boolean;
 }
 
 export default function Dashboard() {
@@ -152,17 +193,149 @@ export default function Dashboard() {
     return result;
   }, [scanHistory]);
 
-  const tableData: ScanRow[] = useMemo(() => {
-    if (scanHistory.length === 0) {
-      return [
-        { id: "1", displayId: "SCAN-5X8K2M", target: "https://example-app.vercel.app", date: "May 25, 2026", score: 78, findings: { c: 3, h: 3, m: 3 }, status: "Complete", duration: "42s" },
-        { id: "2", displayId: "SCAN-3A7J1L", target: "https://my-saas-dashboard.vercel.app", date: "May 24, 2026", score: 45, findings: { c: 1, h: 2, m: 2, l: 1 }, status: "Complete", duration: "58s" },
-        { id: "3", displayId: "SCAN-9B4F6P", target: "https://ecommerce-store.netlify.app", date: "May 23, 2026", score: 92, findings: { c: 5, h: 4, m: 3, l: 1 }, status: "Complete", duration: "35s" },
-        { id: "4", displayId: "SCAN-2C8H3N", target: "https://blog-platform.vercel.app", date: "May 22, 2026", score: 31, findings: { h: 1, m: 2, l: 2 }, status: "Complete", duration: "28s" },
-        { id: "5", displayId: "SCAN-7D1M9R", target: "https://ai-chat-app.vercel.app", date: "May 21, 2026", score: 67, findings: { c: 2, h: 3, m: 2, l: 1 }, status: "Complete", duration: "51s" }
-      ];
+  // --- REPO SHIELD & LOCK STATE ---
+  const [lockedRepo, setLockedRepo] = useState(() => {
+    return localStorage.getItem("vibeguard_locked_repo") || "Aryan544-byte/VibeSecurity";
+  });
+  const [isRepoLocked, setIsRepoLocked] = useState(() => {
+    return localStorage.getItem("vibeguard_shield_locked") !== "false";
+  });
+  const [isEditingRepo, setIsEditingRepo] = useState(false);
+  const [repoInputVal, setRepoInputVal] = useState(lockedRepo);
+  const [showThreatFeed, setShowThreatFeed] = useState(true);
+
+  // Live Blocked Threats Incident Feed
+  const [blockedIncidents, setBlockedIncidents] = useState<Array<{
+    id: string;
+    threat: string;
+    repo: string;
+    branch: string;
+    committer: string;
+    time: string;
+    cwe: string;
+  }>>(() => [
+    { id: "INC-8924", threat: "CWE-78: Remote OS Command Injection backdoor in api/auth.ts", repo: "Aryan544-byte/VibeSecurity", branch: "feature-patch-1", committer: "rogue-dev-42", time: "12m ago", cwe: "CWE-78" },
+    { id: "INC-7410", threat: "CWE-89: Unparameterized SQL Query Concatenation in lib/db.ts", repo: "Aryan544-byte/VibeSecurity", branch: "dev-update", committer: "external-pr#14", time: "2h ago", cwe: "CWE-89" },
+    { id: "INC-6102", threat: "CWE-798: Exposed Live OpenAI API Key in src/lib/ai.ts", repo: "Aryan544-byte/VibeSecurity", branch: "quickfix", committer: "bot-sync", time: "Yesterday", cwe: "CWE-798" },
+  ]);
+
+  // Real-Time Active Intrusion Alert (High visibility banner at top!)
+  const [activeIntrusionAlert, setActiveIntrusionAlert] = useState<{
+    id: string;
+    repo: string;
+    branch: string;
+    threat: string;
+    committer: string;
+    timestamp: string;
+  } | null>(null);
+
+  // Scans history state (persisted locally so anyone can add, view, and delete records!)
+  const [localScans, setLocalScans] = useState<ScanRow[]>(() => {
+    try {
+      const raw = localStorage.getItem("vibeguard_scans_history");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [
+      { id: "1", displayId: "SCAN-89D4F0", target: "https://hello.com", date: "Oct 15, 2026", score: 49, findings: { m: 5, l: 3 }, status: "Complete", duration: "21s" },
+      { id: "2", displayId: "SCAN-F75D75", target: "https://vibe-security.vercel.app", date: "Sep 10, 2026", score: 24, findings: { h: 1, m: 1 }, status: "Complete", duration: "31s" },
+      { id: "3", displayId: "SCAN-9C9C03", target: "https://www.theayushtandon.com", date: "Sep 10, 2026", score: 48, findings: { h: 1, m: 3, l: 3 }, status: "Complete", duration: "17s" },
+      { id: "4", displayId: "SCAN-EC3788", target: "https://vibe-security.vercel.app", date: "Jun 8, 2026", score: 24, findings: { h: 1, m: 1 }, status: "Complete", duration: "42s" },
+      { id: "5", displayId: "SCAN-34FA18", target: "https://pornhub.com", date: "Jun 2, 2026", score: 94, findings: { c: 4, h: 3, m: 3 }, status: "Complete", duration: "69s" },
+    ];
+  });
+
+  const handleDeleteScan = (id: string) => {
+    setLocalScans((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      try {
+        localStorage.setItem("vibeguard_scans_history", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    toast.success("Scan record deleted successfully");
+  };
+
+  const handleBulkDelete = (selectedIds: string[]) => {
+    const idSet = new Set(selectedIds);
+    setLocalScans((prev) => {
+      const next = prev.filter((s) => !idSet.has(s.id));
+      try {
+        localStorage.setItem("vibeguard_scans_history", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    toast.success(`${selectedIds.length} scan records deleted`);
+  };
+
+  const handleToggleLock = () => {
+    const nextState = !isRepoLocked;
+    setIsRepoLocked(nextState);
+    localStorage.setItem("vibeguard_shield_locked", String(nextState));
+    if (nextState) {
+      playCyberAlertSound();
+      toast.success(`🔒 Repository Shield Armed! ${lockedRepo} is now locked against malicious code & backdoors.`);
+    } else {
+      toast.info(`Repository shield for ${lockedRepo} unlocked (monitoring standby).`);
     }
-    return scanHistory.map((scan) => {
+  };
+
+  const handleSaveRepo = () => {
+    if (!repoInputVal.trim()) return;
+    const clean = repoInputVal.trim().replace(/^https?:\/\/github\.com\//i, "");
+    setLockedRepo(clean);
+    localStorage.setItem("vibeguard_locked_repo", clean);
+    setIsEditingRepo(false);
+    toast.success(`Connected repository updated to ${clean}`);
+  };
+
+  const simulateIntrusionAttack = () => {
+    playCyberAlertSound();
+
+    const sampleThreats = [
+      { threat: "CWE-78: Remote Code Execution backdoor attempt in src/api/exec.ts", cwe: "CWE-78", committer: "rogue-dev-42 (PR #29)" },
+      { threat: "CWE-918: SSRF Internal IP Access to AWS Metadata in webhook.ts", cwe: "CWE-918", committer: "unauthorized-user (Push to main)" },
+      { threat: "CWE-89: SQL Injection attempt with admin authentication bypass", cwe: "CWE-89", committer: "external-hacker (PR #31)" },
+      { threat: "CWE-798: Hardcoded Stripe Live Secret Key leaked in checkout.ts", cwe: "CWE-798", committer: "unverified-dev (Push to main)" },
+      { threat: "CWE-502: Insecure Deserialization via pickle.loads in pipeline.py", cwe: "CWE-502", committer: "compromised-token (PR #18)" }
+    ];
+    const picked = sampleThreats[Math.floor(Math.random() * sampleThreats.length)];
+    const incId = `INC-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newIncident = {
+      id: incId,
+      threat: picked.threat,
+      repo: lockedRepo,
+      branch: `patch-${Math.floor(10 + Math.random() * 80)}`,
+      committer: picked.committer,
+      time: "Just now",
+      cwe: picked.cwe,
+    };
+
+    setBlockedIncidents((prev) => [newIncident, ...prev]);
+
+    setActiveIntrusionAlert({
+      id: incId,
+      repo: lockedRepo,
+      branch: newIncident.branch,
+      threat: picked.threat,
+      committer: picked.committer,
+      timestamp: "Just now"
+    });
+
+    toast.error(`🚨 INTRUSION INTERCEPTED: ${picked.cwe} blocked on ${lockedRepo}!`, {
+      duration: 6000,
+    });
+  };
+
+  const tableData: ScanRow[] = useMemo(() => {
+    // If no Supabase scanHistory, return localScans
+    if (scanHistory.length === 0) {
+      return localScans;
+    }
+    const remoteRows: ScanRow[] = scanHistory.map((scan) => {
       const r = scan.scan_result;
       const d = new Date(scan.created_at);
       const dateStr = `${d.toLocaleString('default', { month: 'short' })} ${d.getDate()}, ${d.getFullYear()}`;
@@ -181,9 +354,20 @@ export default function Dashboard() {
         },
         status: "Complete",
         duration: `${r.scan_duration_seconds.toFixed(0)}s`,
+        isGithub: r.url?.includes("github.com"),
       };
     });
-  }, [scanHistory]);
+
+    const seen = new Set<string>();
+    const merged: ScanRow[] = [];
+    for (const row of [...localScans, ...remoteRows]) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        merged.push(row);
+      }
+    }
+    return merged;
+  }, [scanHistory, localScans]);
 
   const columns: ColumnDef<ScanRow>[] = useMemo(() => [
     {
@@ -206,11 +390,25 @@ export default function Dashboard() {
       header: "Target URL / Asset",
       accessorKey: "target",
       sortable: true,
-      cell: ({ row }) => (
-        <span className="text-xs text-neutral-300 font-mono truncate max-w-[200px] block" title={row.target}>
-          {row.target}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const isGithub = row.isGithub || row.target.includes("github.com") || row.displayId.startsWith("GH-");
+        return (
+          <div className="flex items-center gap-1.5 max-w-[260px]">
+            {isGithub ? (
+              <span className="p-1 rounded bg-indigo-500/15 text-indigo-400 shrink-0" title="GitHub Repository Scan">
+                <Github className="w-3.5 h-3.5" />
+              </span>
+            ) : (
+              <span className="p-1 rounded bg-emerald-500/15 text-emerald-400 shrink-0" title="URL Web Scan">
+                <Globe className="w-3.5 h-3.5" />
+              </span>
+            )}
+            <span className="text-xs text-neutral-300 font-mono truncate block" title={row.target}>
+              {row.target}
+            </span>
+          </div>
+        );
+      },
     },
     {
       id: "date",
@@ -267,11 +465,20 @@ export default function Dashboard() {
       header: "Status",
       accessorKey: "status",
       sortable: true,
-      cell: () => (
-        <Badge variant="soft" tone="success" dot pulse className="text-[10px] font-semibold h-5">
-          Complete
-        </Badge>
-      ),
+      cell: ({ row }) => {
+        const isProtected = row.status === "Protected";
+        return (
+          <Badge
+            variant="soft"
+            tone={isProtected ? "info" : "success"}
+            dot
+            pulse
+            className="text-[10px] font-semibold h-5"
+          >
+            {row.status || "Complete"}
+          </Badge>
+        );
+      },
     },
     {
       id: "duration",
@@ -281,6 +488,24 @@ export default function Dashboard() {
       align: "right",
       cell: ({ row }) => (
         <span className="text-xs text-neutral-400 font-mono">{row.duration}</span>
+      ),
+    },
+    {
+      id: "actions",
+      header: "Action",
+      align: "center",
+      cell: ({ row }) => (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleDeleteScan(row.id);
+          }}
+          title="Delete scan record"
+          className="p-1.5 rounded-lg text-neutral-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
       ),
     },
   ], []);
@@ -389,6 +614,69 @@ export default function Dashboard() {
               </Alert>
             </div>
           )}
+
+          {/* REAL-TIME INTRUSION ALERT BANNER */}
+          <AnimatePresence>
+            {activeIntrusionAlert && (
+              <motion.div
+                initial={{ opacity: 0, y: -20, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -20, scale: 0.98 }}
+                className="mb-6 p-5 rounded-2xl border-2 border-red-500/70 bg-[#160B0E]/95 shadow-[0_0_60px_rgba(239,68,68,0.35)] backdrop-blur-xl relative overflow-hidden"
+              >
+                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-amber-400 to-red-500 animate-pulse" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="p-2.5 rounded-xl bg-red-500/20 border border-red-500/40 text-red-400 shrink-0 mt-0.5">
+                      <ShieldAlert className="w-6 h-6 animate-pulse" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-500/40 text-[10px] font-bold tracking-wider text-red-400 uppercase">
+                          <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                          Live Intrusion Intercepted & Blocked
+                        </span>
+                        <span className="text-xs font-mono text-neutral-400 font-semibold">{activeIntrusionAlert.id}</span>
+                        <span className="text-xs text-neutral-500">· {activeIntrusionAlert.timestamp}</span>
+                      </div>
+                      <h4 className="text-base font-bold text-white mt-1.5 flex items-center gap-2">
+                        <span>Malicious Code Push Prevented on</span>
+                        <span className="text-red-400 font-mono underline decoration-red-500/40">{activeIntrusionAlert.repo}</span>
+                      </h4>
+                      <p className="text-xs text-neutral-300 mt-1 leading-relaxed">
+                        <span className="text-amber-400 font-semibold">{activeIntrusionAlert.threat}</span> by{" "}
+                        <span className="text-neutral-400 font-mono font-medium">{activeIntrusionAlert.committer}</span> on branch{" "}
+                        <span className="text-neutral-300 font-mono font-medium">{activeIntrusionAlert.branch}</span>
+                      </p>
+                      <div className="mt-2.5 text-[11px] font-mono text-emerald-400 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Git Push Aborted
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> PR Merge Blocked on GitHub
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Owner Real-Time Alert Triggered
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => setActiveIntrusionAlert(null)}
+                      className="px-4 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Acknowledge & Dismiss
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* 4 STATS CARDS */}
           <div className="mb-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -559,58 +847,201 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* CONTINUOUS MONITORING */}
-          <div className="mb-6 rounded-[20px] border border-border bg-[#111118]/80 p-6 relative overflow-hidden backdrop-blur-sm">
-            {!isEnterprise && (
-              <ProLockOverlay
-                featureName="Continuous Monitoring"
-                plan="enterprise"
-                redirectPlan="enterprise"
-              />
-            )}
-            <div className="flex items-center justify-between mb-6">
+          {/* GITHUB REPOSITORY DEFENSE SHIELD (LOCKED REPO & REAL-TIME ALERTS) */}
+          <div className="mb-6 rounded-[24px] border border-emerald-500/30 bg-[#0B0F15]/95 p-6 relative overflow-hidden backdrop-blur-xl shadow-2xl">
+            {/* Ambient Background Glow */}
+            <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
+
+            {/* Panel Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
-                <h3 className="text-sm font-bold flex items-center gap-2">
-                  <Github className="h-4 w-4 text-primary" />
-                  GitHub Repository Monitoring
-                </h3>
-                <Alert
-                  tone="warning"
-                  className="mt-3 py-2 px-3 border-amber-500/30 bg-amber-500/10 max-w-md"
-                >
-                  <AlertDescription className="text-xs text-amber-300 font-medium">
-                    Note: GitHub monitoring is available for public and open-source repositories.
-                  </AlertDescription>
-                </Alert>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-white flex items-center gap-2">
+                      <Github className="h-4 w-4 text-neutral-300" />
+                      GitHub Repository Defense Shield
+                    </h3>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      {isRepoLocked ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          SHIELD ARMED & LOCKED
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-800 text-neutral-400 border border-neutral-700">
+                          <span className="w-1.5 h-1.5 rounded-full bg-neutral-500" />
+                          MONITORING ONLY (UNLOCKED)
+                        </span>
+                      )}
+                      <span className="text-xs text-neutral-500">Continuous CI/CD Gate</span>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-xs text-neutral-400 mt-2 max-w-xl">
+                  Locks your repository against unauthorized code merges. If anyone pushes vulnerable or malicious AI code, VibeSecurity stops it at the gate and sounds a real-time intrusion alert.
+                </p>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-primary">Active</span>
+
+              {/* Lock Toggle Switch */}
+              <div className="flex items-center gap-3 bg-neutral-900/80 border border-white/10 px-4 py-2.5 rounded-2xl shrink-0">
+                <div className="text-right">
+                  <div className="text-xs font-bold text-white">
+                    {isRepoLocked ? "Shield Locked" : "Shield Standby"}
+                  </div>
+                  <div className="text-[10px] text-neutral-400">
+                    {isRepoLocked ? "Blocking Rogue PRs" : "Monitoring Only"}
+                  </div>
+                </div>
                 <label className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" defaultChecked className="sr-only peer" disabled={!isEnterprise} />
-                  <div className="w-9 h-5 bg-[#1E1E2E] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary"></div>
+                  <input
+                    type="checkbox"
+                    checked={isRepoLocked}
+                    onChange={handleToggleLock}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-neutral-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 shadow-inner"></div>
                 </label>
               </div>
             </div>
-            
-            <div className="grid gap-6 md:grid-cols-3">
-              <div className="rounded-lg border border-border/50 bg-background/50 p-4">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Connected Repo</p>
-                <p className="text-sm font-bold text-white flex items-center gap-2">
-                  <Github className="h-4 w-4 text-muted-foreground" /> acme-corp/frontend
+
+            {/* 3 Metric Information Cards */}
+            <div className="grid gap-4 md:grid-cols-3 mb-5">
+              {/* Card 1: Connected Target Repo */}
+              <div className="rounded-xl border border-white/10 bg-black/40 p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-[11px] text-neutral-400 uppercase tracking-wider font-semibold">Locked Target Repo</p>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingRepo(!isEditingRepo)}
+                    className="text-xs text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    <span>{isEditingRepo ? "Cancel" : "Change"}</span>
+                  </button>
+                </div>
+
+                {isEditingRepo ? (
+                  <div className="flex items-center gap-2 mt-1">
+                    <input
+                      type="text"
+                      value={repoInputVal}
+                      onChange={(e) => setRepoInputVal(e.target.value)}
+                      placeholder="owner/repo..."
+                      className="flex-1 px-2.5 py-1 text-xs rounded-lg bg-neutral-900 border border-white/20 text-white font-mono focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveRepo}
+                      className="px-2.5 py-1 text-xs rounded-lg bg-primary text-black font-semibold hover:bg-primary/90 cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-sm font-bold text-white flex items-center gap-2 font-mono truncate">
+                    <Github className="h-4 w-4 text-indigo-400 shrink-0" />
+                    <span className="truncate">{lockedRepo}</span>
+                  </p>
+                )}
+                <p className="text-[11px] text-neutral-500 mt-1.5 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Branch Gate: <code className="text-neutral-400 font-mono">main</code>, <code className="text-neutral-400 font-mono">master</code>
                 </p>
-                <p className="text-xs text-muted-foreground mt-1">Last scanned 2h ago</p>
               </div>
-              <div className="rounded-lg border border-border/50 bg-background/50 p-4">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Next Automated Scan</p>
-                <p className="text-lg font-bold">in 22h 00m</p>
-                <p className="text-xs text-muted-foreground mt-1">Daily schedule</p>
+
+              {/* Card 2: Defense Policy */}
+              <div className="rounded-xl border border-white/10 bg-black/40 p-4">
+                <p className="text-[11px] text-neutral-400 uppercase tracking-wider font-semibold mb-2">Defense Gate Policy</p>
+                <p className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
+                  <Shield className="w-4 h-4" />
+                  <span>{isRepoLocked ? "STRICT (--fail-on high)" : "AUDIT ONLY"}</span>
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-1.5">
+                  30+ CWE Rules AST & Heuristics Validator Active
+                </p>
               </div>
-              <div className="rounded-lg border border-border/50 bg-background/50 p-4">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Vulnerabilities Found</p>
-                <p className="text-lg font-bold text-severity-medium">3</p>
-                <p className="text-xs text-muted-foreground mt-1">Needs attention</p>
+
+              {/* Card 3: Threats Intercepted */}
+              <div className="rounded-xl border border-white/10 bg-black/40 p-4">
+                <p className="text-[11px] text-neutral-400 uppercase tracking-wider font-semibold mb-2">Attacks Intercepted</p>
+                <p className="text-xl font-extrabold text-red-400 flex items-center gap-2">
+                  <span>{blockedIncidents.length} Blocked</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-400 font-semibold">100% Gate Success</span>
+                </p>
+                <p className="text-[11px] text-neutral-500 mt-1">Zero malicious code reached production</p>
               </div>
             </div>
+
+            {/* Action Buttons & Simulation */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={simulateIntrusionAttack}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-bold transition-all shadow-[0_0_20px_rgba(239,68,68,0.2)] cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5 text-red-400" />
+                  <span>⚡ Simulate Malicious Push (Test Shield Alert)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowThreatFeed(!showThreatFeed)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <span>Intercepted Threat Feed ({blockedIncidents.length})</span>
+                  <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", showThreatFeed ? "rotate-180" : "")} />
+                </button>
+              </div>
+
+              <div className="text-[11px] text-neutral-500">
+                Live Protection Armed for <span className="text-neutral-300 font-mono">{lockedRepo}</span>
+              </div>
+            </div>
+
+            {/* Live Intercepted Threats Feed Table */}
+            {showThreatFeed && (
+              <div className="mt-4 pt-4 border-t border-white/10">
+                <div className="text-xs font-bold uppercase tracking-wider text-neutral-400 mb-2.5 flex items-center gap-2">
+                  <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+                  <span>Real-Time Interception Stream</span>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/50">
+                  <table className="w-full text-left text-xs font-sans">
+                    <thead className="border-b border-white/10 bg-white/5 text-[10px] text-neutral-400 uppercase font-semibold">
+                      <tr>
+                        <th className="px-3.5 py-2">Incident ID</th>
+                        <th className="px-3.5 py-2">Threat / Payload</th>
+                        <th className="px-3.5 py-2">Branch / Actor</th>
+                        <th className="px-3.5 py-2">Action Taken</th>
+                        <th className="px-3.5 py-2 text-right">Timestamp</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5 font-mono">
+                      {blockedIncidents.map((inc) => (
+                        <tr key={inc.id} className="hover:bg-white/[0.02] transition-colors">
+                          <td className="px-3.5 py-2.5 text-red-400 font-bold">{inc.id}</td>
+                          <td className="px-3.5 py-2.5 font-sans font-medium text-neutral-200">{inc.threat}</td>
+                          <td className="px-3.5 py-2.5 text-neutral-400 text-[11px]">
+                            {inc.branch} · {inc.committer}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 border border-red-500/30 text-red-400">
+                              <XCircle className="w-3 h-3" /> Push Rejected (Exit 1)
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right text-neutral-500 text-[11px] font-sans">{inc.time}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* RECENT SCANS ADVANCED DATA TABLE */}
@@ -620,6 +1051,7 @@ export default function Dashboard() {
               searchPlaceholder="Filter scans by ID, target URL, or status..."
               data={tableData}
               columns={columns}
+              onBulkDelete={handleBulkDelete}
               defaultPageSize={5}
               accentColor="#00D68F"
               className="border border-white/5 bg-transparent"

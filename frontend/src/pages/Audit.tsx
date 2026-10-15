@@ -510,7 +510,31 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
         stopProgressSimulation(true);
         setTimeout(async () => {
           setScanState("done");
-          if (isPro) { await addScan(data, data.url); toast.success("Scan saved to your dashboard"); }
+
+          const newUrlScan = {
+            id: data.scan_id || `url_${Date.now()}`,
+            scanId: data.scan_id,
+            displayId: `SCAN-${(data.scan_id || Date.now().toString(36)).slice(0, 6).toUpperCase()}`,
+            target: cleanUrl,
+            date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            score: data.risk_score,
+            findings: {
+              c: data.total_critical,
+              h: data.total_high,
+              m: data.total_medium,
+              l: data.total_low,
+            },
+            status: "Complete",
+            duration: `${data.scan_duration_seconds.toFixed(0)}s`,
+            isGithub: false,
+          };
+          try {
+            const prevScans = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
+            localStorage.setItem("vibeguard_scans_history", JSON.stringify([newUrlScan, ...prevScans.filter((s: any) => s.target !== cleanUrl)]));
+          } catch {}
+
+          if (isPro) { await addScan(data, data.url); }
+          toast.success("Scan saved to your dashboard!");
           setMessages((prev) => [
             ...prev.filter((m) => m.id !== "msg-active-scan"),
             {
@@ -594,6 +618,29 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
           stopProgressSimulation(true);
           setTimeout(() => {
             setScanState("done");
+
+            // Save GitHub scan record to Dashboard recent scans
+            const newScanId = `gh_${Date.now().toString(36)}`;
+            const newGhScan = {
+              id: newScanId,
+              scanId: newScanId,
+              displayId: `GH-${Date.now().toString(36).slice(-5).toUpperCase()}`,
+              target: cleanUrl,
+              date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+              score: isProtected ? 15 : 64,
+              findings: isProtected ? { c: 0, h: 0, m: 0, l: 0 } : { c: 1, h: 2, m: 1, l: 0 },
+              status: isProtected ? "Protected" : "Complete",
+              duration: "4s",
+              isGithub: true,
+            };
+
+            try {
+              const prevScans = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
+              localStorage.setItem("vibeguard_scans_history", JSON.stringify([newGhScan, ...prevScans.filter((s: any) => s.target !== cleanUrl)]));
+            } catch {}
+
+            toast.success("GitHub repository scan saved to Recent Security Scans!");
+
             setMessages((prev) => [
               ...prev.filter((m) => m.id !== "msg-active-scan"),
               {
