@@ -234,7 +234,71 @@ def main():
         print(f"{GREEN}✅ Clean Code! 0 security vulnerabilities found across {total_files} files.{RESET}")
         print(f"{GREEN}   Passed all 30+ CWE Top 25 & OWASP automated checks.{RESET}\n")
 
+    notify_realtime_stream(critical_count, high_count, findings, total_files)
     _check_exit(critical_count, high_count, medium_count, args.fail_on)
+
+
+def notify_realtime_stream(critical_count: int, high_count: int, findings: list, total_files: int):
+    """
+    Broadcasts CI/CD push results to VibeSecurity web Dashboard in real-time
+    via Supabase Realtime WebSocket broadcast endpoint.
+    """
+    try:
+        import urllib.request
+        import time
+
+        is_safe = (critical_count == 0 and high_count == 0)
+        repo = os.getenv("GITHUB_REPOSITORY", "Aryan544-byte/VibeSecurity")
+        branch = os.getenv("GITHUB_REF_NAME", "main")
+        committer = os.getenv("GITHUB_ACTOR", "Aryan544-byte")
+        
+        inc_id = f"PUSH-{int(time.time()) % 10000}" if is_safe else f"INC-{int(time.time()) % 10000}"
+
+        if is_safe:
+            threat = f"Clean code push ({total_files} files scanned) — All 30+ AST heuristics passed, zero security issues"
+            cwe = None
+        else:
+            first_f = findings[0] if findings else {}
+            cwe = first_f.get("cwe", "CWE-Security")
+            threat = f"{cwe}: {first_f.get('name', 'Vulnerability detected')} in {first_f.get('file', 'code')}"
+
+        payload = {
+            "messages": [
+                {
+                    "topic": "realtime:vibeguard_live_interceptions",
+                    "event": "broadcast",
+                    "payload": {
+                        "type": "broadcast",
+                        "event": "live_incident",
+                        "payload": {
+                            "id": inc_id,
+                            "type": "safe" if is_safe else "malicious",
+                            "threat": threat,
+                            "repo": repo,
+                            "branch": branch,
+                            "committer": committer,
+                            "time": "Just now",
+                            "cwe": cwe
+                        }
+                    }
+                }
+            ]
+        }
+
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            "https://odqoobyxovzqzxhevnaq.supabase.co/realtime/v1/api/broadcast",
+            data=data,
+            headers={
+                "apikey": "sb_publishable_RvzfDniw_RHlWszb-Con3w_ujbl6e_M",
+                "Content-Type": "application/json"
+            }
+        )
+        res = urllib.request.urlopen(req, timeout=5)
+        if res.status in (200, 202):
+            print(f"{CYAN}📡 [Realtime Sync] Broadcast sent to VibeSecurity Dashboard ({inc_id}){RESET}")
+    except Exception as e:
+        pass
 
 
 def _check_exit(critical, high, medium, fail_on):
