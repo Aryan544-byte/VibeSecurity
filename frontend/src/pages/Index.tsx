@@ -14,7 +14,8 @@ import {
   ToggleLeft,
   ToggleRight,
   ArrowRight,
-  Mouse
+  Mouse,
+  LogIn
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
@@ -145,16 +146,17 @@ const Index = () => {
               Start Your First Scan →
             </NeonEdgeButton>
             <Link
-              to="/dashboard"
-              className="flex h-12 items-center justify-center rounded-full border border-white/15 bg-[#111118]/80 px-8 text-sm font-semibold text-white backdrop-blur-sm transition-all duration-300 hover:border-[#00D68F]/50 hover:text-[#00D68F] hover:bg-[#111118]/90 hover:scale-105 active:scale-95 shadow-lg"
+              to="/login"
+              className="flex h-12 items-center justify-center gap-2 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-8 text-sm font-bold text-white backdrop-blur-md transition-all duration-300 hover:bg-emerald-500/25 hover:border-emerald-400 hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(0,214,143,0.3)] cursor-pointer"
             >
-              Log In / Dashboard →
+              <LogIn className="h-4 w-4 text-emerald-400" />
+              <span>Log In / Sign In →</span>
             </Link>
           </div>
-          <p className="mt-4 text-xs text-[#8B8BA7]">
+          <p className="mt-4 text-sm text-[#8B8BA7]">
             Already have an account?{" "}
-            <Link to="/login" className="text-[#00D68F] hover:underline font-semibold">
-              Log in here
+            <Link to="/login" className="text-emerald-400 font-bold hover:underline inline-flex items-center gap-1">
+              Log in here →
             </Link>
           </p>
         </div>
