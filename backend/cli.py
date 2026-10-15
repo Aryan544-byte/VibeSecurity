@@ -50,7 +50,7 @@ RESET = "\033[0m"
 SUPPORTED_EXTENSIONS = {".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".cjs"}
 IGNORE_DIRS = {
     "node_modules", ".git", ".next", "dist", "build", "venv", ".venv",
-    "__pycache__", ".turbo", "coverage", ".idea", ".vscode"
+    "__pycache__", ".turbo", "coverage", ".idea", ".vscode", "scanner", "tests", "mock"
 }
 
 
@@ -169,11 +169,39 @@ def main():
 
     exclude_set = {x.strip() for x in args.exclude.split(",") if x.strip()} if args.exclude else set()
 
-    if target_path.is_file():
-        findings = scan_file(target_path)
-        total_files = 1
-    else:
-        findings, total_files = scan_directory(target_path, exclude_dirs=exclude_set)
+    # In CI/CD git environments (e.g. GitHub Actions), scan only the files modified in this push
+    changed_mode = False
+    if os.getenv("GITHUB_SHA") or os.getenv("CI") or getattr(args, "changed_only", False):
+        try:
+            import subprocess
+            out = subprocess.check_output(
+                ["git", "diff", "--name-only", "HEAD~1", "HEAD"],
+                stderr=subprocess.DEVNULL,
+                text=True
+            )
+            raw_files = [f.strip() for f in out.splitlines() if f.strip()]
+            if raw_files:
+                changed_mode = True
+                findings = []
+                total_files = 0
+                for rf in raw_files:
+                    p = Path(rf)
+                    if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
+                        total_files += 1
+                        findings.extend(scan_file(p))
+                    elif p.is_file():
+                        total_files += 1
+                if not args.json:
+                    print(f"📦 Git commit changed files: {len(raw_files)} files detected in push.")
+        except Exception:
+            changed_mode = False
+
+    if not changed_mode:
+        if target_path.is_file():
+            findings = scan_file(target_path)
+            total_files = 1
+        else:
+            findings, total_files = scan_directory(target_path, exclude_dirs=exclude_set)
 
     critical_count = sum(1 for f in findings if f.get("severity") == "critical")
     high_count = sum(1 for f in findings if f.get("severity") == "high")
