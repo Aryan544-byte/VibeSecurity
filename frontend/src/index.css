@@ -49,7 +49,7 @@
     --input: 240 28% 15%;
     --ring: 252 96% 68%;
 
-    --radius: 0rem;
+    --radius: 1rem;
 
     /* Gradients */
     --gradient-primary: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary-glow)) 100%);
@@ -83,6 +83,12 @@
 @layer base {
   * {
     @apply border-border;
+    /* Smooth transition on everything by default */
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   html, body, #root {
@@ -97,6 +103,21 @@
   ::selection {
     background: hsl(var(--primary) / 0.4);
   }
+}
+
+/* ── Global smooth transition defaults ──────────────────────────────────────── */
+/* Every interactive element gets smooth transitions out of the box */
+button, a, input, textarea, select, [role="button"] {
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+button:active, a:active, [role="button"]:active {
+  transform: scale(0.97);
+}
+
+/* ── Smooth scroll for the entire page ─────────────────────────────────────── */
+* {
+  scroll-behavior: smooth;
 }
 
 @layer utilities {
@@ -129,12 +150,14 @@
   .scrollbar-thin::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 999px; }
   .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
 
+  /* Smooth lift on hover — used by cards */
   .hover-lift {
-    transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.3s ease, box-shadow 0.3s ease;
   }
   .hover-lift:hover {
-    transform: scale(1.02);
-    border-color: hsl(var(--primary) / 0.6);
+    transform: translateY(-4px) scale(1.015);
+    border-color: hsl(var(--primary) / 0.5);
+    box-shadow: 0 16px 48px -12px hsl(var(--primary) / 0.2);
   }
 
   .pulse-ring::before {
@@ -145,7 +168,35 @@
     box-shadow: 0 0 0 0 hsl(var(--severity-critical) / 0.5);
     animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
+
+  /* Staggered fade-in for lists */
+  .stagger-children > * {
+    animation: fade-in-up 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .stagger-children > *:nth-child(1) { animation-delay: 0.05s; }
+  .stagger-children > *:nth-child(2) { animation-delay: 0.10s; }
+  .stagger-children > *:nth-child(3) { animation-delay: 0.15s; }
+  .stagger-children > *:nth-child(4) { animation-delay: 0.20s; }
+  .stagger-children > *:nth-child(5) { animation-delay: 0.25s; }
+  .stagger-children > *:nth-child(6) { animation-delay: 0.30s; }
+
+  /* Smooth glow pulse on focused inputs */
+  input:focus, textarea:focus {
+    transition: border-color 0.25s ease, box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 0 0 2px hsl(var(--primary) / 0.2);
+  }
+
+  /* Smooth card hover */
+  .card-hover {
+    transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .card-hover:hover {
+    transform: translateY(-3px) scale(1.01);
+    box-shadow: 0 20px 60px -15px hsl(var(--primary) / 0.25);
+  }
 }
+
+/* ── Keyframes ──────────────────────────────────────────────────────────────── */
 
 @keyframes pulse-ring {
   0% { box-shadow: 0 0 0 0 hsl(var(--severity-critical) / 0.5); }
@@ -163,6 +214,35 @@
   100% { background-position: 1000px 0; }
 }
 
+@keyframes fade-in-up {
+  0% { opacity: 0; transform: translateY(20px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes slide-in-from-left {
+  0% { opacity: 0; transform: translateX(-24px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+/* Smooth glow breathe for neon elements */
+@keyframes glow-breathe {
+  0%, 100% { box-shadow: 0 0 20px hsl(var(--primary) / 0.3), 0 0 40px hsl(var(--primary) / 0.1); }
+  50% { box-shadow: 0 0 35px hsl(var(--primary) / 0.55), 0 0 70px hsl(var(--primary) / 0.2); }
+}
+
+/* Smooth border shimmer */
+@keyframes border-shimmer {
+  0% { border-color: hsl(var(--border)); }
+  50% { border-color: hsl(var(--primary) / 0.5); }
+  100% { border-color: hsl(var(--border)); }
+}
+
+/* Smooth text shimmer */
+@keyframes text-shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
 .shimmer {
   background: linear-gradient(90deg,
     hsl(var(--card)) 0%,
@@ -172,33 +252,30 @@
   animation: shimmer 2s infinite linear;
 }
 
-/* ── Sharp corners override ─────────────────────────────────────────────────── */
-/* Force all rounded corners to 0 across the entire site.                      */
-/* Only functional circular elements are exempted.                              */
-
-*,
-*::before,
-*::after {
-  border-radius: 0 !important;
+.animate-glow-breathe {
+  animation: glow-breathe 3s ease-in-out infinite;
 }
 
-/* Exempt: scrollbar thumbs (need to stay pill-shaped) */
+/* ── Smooth page transitions ────────────────────────────────────────────────── */
+/* Fade in content when page loads */
+#root > * {
+  animation: fade-in-up 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* ── Fix: remove the old border-radius: 0 nuclear override ────────────────── */
+/* Rounded corners are now controlled per-element via Tailwind classes         */
+
+/* Keep only functional circular exemptions */
 .scrollbar-thin::-webkit-scrollbar-thumb {
   border-radius: 999px !important;
 }
-
-/* Exempt: loading spinners */
 .animate-spin {
   border-radius: 9999px !important;
 }
-
-/* Exempt: switch / toggle knobs (Radix + custom) */
 [data-radix-switch-thumb],
 [role="switch"] > span {
   border-radius: 9999px !important;
 }
-
-/* Exempt: slider track & thumb */
 [role="slider"] {
   border-radius: 9999px !important;
 }
@@ -207,9 +284,21 @@
 [data-radix-slider-thumb] {
   border-radius: 9999px !important;
 }
-
-/* Exempt: radio button indicators */
 [role="radio"],
 [role="radio"] > span {
   border-radius: 9999px !important;
+}
+
+/* ── Smooth tooltip & popover entries ──────────────────────────────────────── */
+[data-radix-tooltip-content],
+[data-radix-popover-content],
+[data-radix-dropdown-menu-content] {
+  animation: fade-in-up 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both !important;
+}
+
+/* ── Smooth focus ring ──────────────────────────────────────────────────────── */
+.focus-ring:focus-visible {
+  outline: 2px solid hsl(var(--primary) / 0.7);
+  outline-offset: 3px;
+  transition: outline-color 0.2s ease;
 }
