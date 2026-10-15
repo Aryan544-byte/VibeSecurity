@@ -583,7 +583,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     setInput('');
     setAttachments([]);
     if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = '56px';
     }
   };
 
@@ -613,16 +613,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
-  // Auto-grow textarea height up to a max
+  // Auto-grow textarea height cleanly between 56px and 220px without jitter
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`;
+      const newHeight = Math.max(56, Math.min(textareaRef.current.scrollHeight, 220));
+      textareaRef.current.style.height = `${newHeight}px`;
     }
   }, [input]);
 
   return (
-    <div className={cn('p-2 sm:p-4 border-t border-neutral-200/80 dark:border-neutral-800 bg-white dark:bg-[#121214]', className)}>
+    <div className={cn('p-3 sm:p-4 border-t border-neutral-200/80 dark:border-white/5 bg-white dark:bg-[#070B0E]', className)}>
       {/* Selected attachments chips */}
       <AnimatePresence>
         {attachments.length > 0 && (
@@ -654,21 +655,28 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       </AnimatePresence>
 
       {/* Input Enclosure */}
-      <div className="relative rounded-2xl border border-neutral-200/80 dark:border-white/10 bg-neutral-50/60 dark:bg-[#0E141B] p-2 sm:p-2.5 focus-within:border-emerald-500/50 transition-colors shadow-xs">
+      <div className="relative rounded-2xl border border-neutral-200/80 dark:border-white/10 bg-neutral-50/80 dark:bg-[#0B1015] p-2.5 sm:p-3 focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/10 transition-all shadow-md">
         <textarea
           ref={textareaRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          rows={1}
-          style={{ boxShadow: 'none', outline: 'none', border: 'none' }}
-          className="w-full resize-none bg-transparent px-2 py-1 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-0 focus:shadow-none focus:border-none border-none outline-none shadow-none font-sans max-h-40 leading-relaxed"
+          rows={2}
+          style={{
+            minHeight: '56px',
+            maxHeight: '220px',
+            transition: 'none',
+            boxShadow: 'none',
+            outline: 'none',
+            border: 'none',
+          }}
+          className="w-full resize-none bg-transparent px-3 py-2 text-xs sm:text-sm text-text-primary placeholder:text-neutral-500 focus:outline-none focus:ring-0 focus:shadow-none focus:border-none border-none outline-none shadow-none font-sans leading-relaxed block overflow-y-auto"
         />
 
         {/* Toolbar & Send Button */}
-        <div className="flex items-center justify-between pt-1.5 px-1 border-t border-neutral-200/60 dark:border-neutral-800/60 text-xs">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between pt-2 px-1 border-t border-neutral-200/60 dark:border-white/10 text-xs mt-1">
+          <div className="flex items-center gap-2">
             {allowAttachments && (
               <>
                 <input
@@ -683,15 +691,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   onClick={() => fileInputRef.current?.click()}
                   title="Attach file or image"
                   aria-label="Attach file"
-                  className="p-1.5 rounded-full text-text-muted hover:text-text-primary hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors focus-ring cursor-pointer"
+                  className="p-1.5 rounded-full text-text-muted hover:text-text-primary hover:bg-neutral-100 dark:hover:bg-white/10 transition-colors focus-ring cursor-pointer"
                 >
                   <Paperclip className="w-3.5 h-3.5" />
                 </button>
               </>
             )}
 
-            <span className="text-[10px] font-sans text-text-muted hidden sm:inline">
-              Return to send, Shift+Return for newline
+            <span className="text-[11px] font-sans text-neutral-400 hidden sm:inline">
+              Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-neutral-300 font-mono text-[10px]">Enter ↵</kbd> to send · <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-neutral-300 font-mono text-[10px]">Shift+Enter</kbd> for newline
             </span>
           </div>
 
@@ -704,8 +712,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             aria-label="Send message"
             style={accentColor ? { backgroundColor: accentColor } : undefined}
             className={cn(
-              'flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-text-primary text-background hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all font-medium text-xs focus-ring cursor-pointer shadow-xs',
-              accentColor && 'text-white'
+              'flex items-center gap-2 px-5 py-2 rounded-full font-semibold text-xs transition-all focus-ring cursor-pointer shadow-md disabled:opacity-30 disabled:cursor-not-allowed',
+              accentColor
+                ? 'text-white hover:opacity-95'
+                : 'bg-emerald-500 text-black hover:bg-emerald-400 shadow-emerald-500/20'
             )}
           >
             {isGenerating ? (
@@ -713,7 +723,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             ) : (
               <Send className="w-3.5 h-3.5" />
             )}
-            <span className="font-semibold text-xs">Send</span>
+            <span>Send</span>
           </motion.button>
         </div>
       </div>
