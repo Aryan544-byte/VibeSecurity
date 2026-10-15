@@ -52,24 +52,24 @@ const App = () => {
         <BrowserRouter>
           <ScrollToTop />
 
-          {/* Ambient Cyber Sparkles — subtle low-density mixed stars strictly behind content */}
-          <div className="fixed inset-0 pointer-events-none -z-50 overflow-hidden">
+          {/* Ambient Cyber Sparkles — EasyUI mixed shapes with repulse cursor dynamics */}
+          <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
             <SparklesCore
               id="global-sparkles-ambient"
               background="transparent"
-              minSize={0.4}
-              maxSize={1.5}
-              particleDensity={8}
+              minSize={0.8}
+              maxSize={2.4}
+              particleDensity={14}
               particleShape="mixed"
-              cursorMode="attract"
-              cursorRadius={140}
+              cursorMode="repulse"
+              cursorRadius={150}
               className="w-full h-full"
               particleColors={["#FFFFFF", "#F8FAFC", "#E2E8F0", "#38BDF8", "#00D68F"]}
-              speed={0.35}
+              speed={0.4}
               twinkle
               twinkleSpeed={0.8}
               interactive={true}
-              opacity={0.45}
+              opacity={0.8}
             />
           </div>
 
