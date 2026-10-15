@@ -377,7 +377,8 @@ export default function Dashboard() {
           } catch {}
         }
       })
-      .subscribe((status) => {
+      .subscribe((status, err) => {
+        console.log("📡 [VibeGuard Realtime Status]:", status, err || "");
         if (status === "SUBSCRIBED") {
           setIsRealtimeSynced(true);
         } else {

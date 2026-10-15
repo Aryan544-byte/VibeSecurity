@@ -32,6 +32,9 @@ jobs:
           npm install @supabase/supabase-js --no-save
 
       - name: Run VibeSecurity CI/CD Scanner
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: |
           python backend/cli.py . --fail-on high --changed-only --output security-report.json
 
