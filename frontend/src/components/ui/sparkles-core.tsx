@@ -172,13 +172,13 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
       let shape: "circle" | "star" | "cross" = "circle";
       if (particleShape === "mixed") {
         const r = Math.random();
-        shape = r < 0.6 ? "circle" : r < 0.85 ? "star" : "cross";
+        shape = r < 0.36 ? "circle" : r < 0.70 ? "star" : "cross";
       } else {
         shape = particleShape;
       }
 
-      const minOp = 0.1 + Math.random() * 0.3;
-      const maxOp = 0.7 + Math.random() * 0.3;
+      const minOp = 0.15 + Math.random() * 0.3;
+      const maxOp = 0.75 + Math.random() * 0.25;
 
       return {
         x: isBurst && originX !== undefined ? originX : Math.random() * w,
@@ -204,21 +204,24 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
 
   // Draw 4-pointed radiant star sparkle
   const drawStar = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
+    const starR = r * 2.5;
     ctx.beginPath();
-    ctx.moveTo(x, y - r * 2);
-    ctx.quadraticCurveTo(x, y, x + r * 2, y);
-    ctx.quadraticCurveTo(x, y, x, y + r * 2);
-    ctx.quadraticCurveTo(x, y, x - r * 2, y);
-    ctx.quadraticCurveTo(x, y, x, y - r * 2);
+    ctx.moveTo(x, y - starR);
+    ctx.quadraticCurveTo(x, y, x + starR, y);
+    ctx.quadraticCurveTo(x, y, x, y + starR);
+    ctx.quadraticCurveTo(x, y, x - starR, y);
+    ctx.quadraticCurveTo(x, y, x, y - starR);
     ctx.closePath();
     ctx.fill();
   };
 
   // Draw 4-pointed cross starlet
   const drawCross = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
+    const armW = Math.max(0.75, r * 0.35);
+    const armL = r * 2.2;
     ctx.beginPath();
-    ctx.rect(x - r * 0.3, y - r * 1.6, r * 0.6, r * 3.2);
-    ctx.rect(x - r * 1.6, y - r * 0.3, r * 3.2, r * 0.6);
+    ctx.rect(x - armW / 2, y - armL, armW, armL * 2);
+    ctx.rect(x - armL, y - armW / 2, armL * 2, armW);
     ctx.fill();
   };
 
@@ -410,8 +413,54 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
     paused,
   ]);
 
+  useEffect(() => {
+    if (!interactive) return;
+
+    const onPointer = (e: MouseEvent | TouchEvent | PointerEvent) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      let cx = 0;
+      let cy = 0;
+
+      if ("touches" in e && e.touches.length > 0) {
+        cx = e.touches[0].clientX;
+        cy = e.touches[0].clientY;
+      } else if ("clientX" in e) {
+        cx = (e as MouseEvent).clientX;
+        cy = (e as MouseEvent).clientY;
+      } else {
+        return;
+      }
+
+      mouseRef.current = {
+        x: cx - rect.left,
+        y: cy - rect.top,
+        active: true,
+      };
+    };
+
+    const onLeave = () => {
+      mouseRef.current.active = false;
+    };
+
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("touchmove", onPointer, { passive: true });
+    window.addEventListener("touchstart", onPointer, { passive: true });
+    window.addEventListener("pointerleave", onLeave);
+    window.addEventListener("touchend", onLeave);
+
+    return () => {
+      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("touchmove", onPointer);
+      window.removeEventListener("touchstart", onPointer);
+      window.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("touchend", onLeave);
+    };
+  }, [interactive]);
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!interactive || e.pointerType === "touch") return;
+    if (!interactive) return;
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     mouseRef.current = {

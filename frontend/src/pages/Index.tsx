@@ -20,6 +20,7 @@ import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 import { AnimatedBackground } from "@/components/AnimatedBackground";
+import { SparklesCore } from "@/components/ui/sparkles-core";
 import { GlitchText } from "@/components/ui/glitch-text";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +80,28 @@ const Index = () => {
       {/* HERO SECTION */}
       <section ref={heroRef} className="relative flex min-h-[90vh] flex-col items-center justify-center overflow-hidden">
         <AnimatedBackground />
+
+        {/* EASYUI SPARKLES CORE (Mixed Shapes: Circles, Stars, Crosses with Attract Cursor Dynamics) */}
+        <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
+          <SparklesCore
+            id="hero-easyui-sparkles"
+            background="transparent"
+            minSize={0.8}
+            maxSize={3.0}
+            particleDensity={110}
+            particleShape="mixed"
+            cursorMode="attract"
+            cursorRadius={190}
+            speed={0.8}
+            twinkle
+            twinkleSpeed={1.2}
+            interactive={true}
+            particleColor="#FFFFFF"
+            particleColors={["#FFFFFF", "#F8FAFC", "#E2E8F0", "#38BDF8", "#00D68F"]}
+            className="w-full h-full"
+            opacity={0.95}
+          />
+        </div>
         
         {/* Blue/Cyan radial overlay to mimic the bright network mesh */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-[#00D68F]/10 via-[#060A0E]/70 to-[#060A0E]" />
