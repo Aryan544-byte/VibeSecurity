@@ -59,6 +59,10 @@ export function Alert({
   const [visible, setVisible] = React.useState(true);
   const t = tones[tone];
 
+  React.useEffect(() => {
+    setVisible(true);
+  }, [tone, children]);
+
   return (
     <AnimatePresence initial={false} onExitComplete={onDismiss}>
       {visible && (
