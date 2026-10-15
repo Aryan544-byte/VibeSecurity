@@ -1,0 +1,35 @@
+name: 'VibeSecurity AI Code Security Validator'
+description: 'Automated CI/CD security validation for AI-generated code, scanning 30+ CWE Top 25 and OWASP vulnerabilities.'
+author: 'Aryan544-byte'
+branding:
+  icon: 'shield'
+  color: 'purple'
+
+inputs:
+  path:
+    description: 'Directory or file path to scan'
+    required: false
+    default: '.'
+  fail-on:
+    description: 'Minimum severity level that fails the CI build (critical, high, medium, low)'
+    required: false
+    default: 'high'
+  output:
+    description: 'Path to export JSON scan results'
+    required: false
+    default: 'vibeguard-report.json'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Run VibeSecurity AI Code Scanner
+      shell: bash
+      run: |
+        python ${{ github.action_path }}/backend/cli.py "${{ inputs.path }}" \
+          --fail-on "${{ inputs.fail-on }}" \
+          --output "${{ inputs.output }}"
