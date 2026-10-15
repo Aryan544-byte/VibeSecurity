@@ -34,7 +34,7 @@ export function NavBar() {
         </Link>
 
         {/* Navigation Panel with EasyUI Breadcrumb */}
-        <div className="hidden md:flex items-center rounded-xl border border-white/5 bg-[#0C1219]/80 px-2 py-1 shadow-inner backdrop-blur-md">
+        <div className="hidden md:flex items-center rounded-full border border-white/10 bg-[#0C1219]/80 px-3 py-1 shadow-inner backdrop-blur-md">
           <Breadcrumb
             items={navItems}
             separator="slash"
@@ -43,7 +43,7 @@ export function NavBar() {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           {!loading && (
             <>
               {user ? (
@@ -54,7 +54,7 @@ export function NavBar() {
                     id="nav-login-btn"
                     type="button"
                     onClick={() => setLoginModalOpen(true)}
-                    className="text-sm font-medium text-[#8B8BA7] hover:text-white transition-colors cursor-pointer"
+                    className="rounded-full px-4 py-2 text-sm font-medium text-[#8B8BA7] hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
                   >
                     Sign In
                   </button>

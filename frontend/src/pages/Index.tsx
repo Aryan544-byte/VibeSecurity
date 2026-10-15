@@ -105,7 +105,7 @@ const Index = () => {
             </NeonEdgeButton>
             <a
               href="#how-it-works"
-              className="flex h-12 items-center justify-center rounded-md border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all hover:border-[#8B8BA7]/30 hover:text-white"
+              className="flex h-12 items-center justify-center rounded-full border border-[#1E1E2E] bg-[#111118]/80 px-8 text-sm font-semibold text-[#8B8BA7] backdrop-blur-sm transition-all hover:border-[#8B8BA7]/30 hover:text-white"
             >
               See How It Works
             </a>

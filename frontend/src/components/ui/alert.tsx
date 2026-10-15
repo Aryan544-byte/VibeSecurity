@@ -72,7 +72,7 @@ export function Alert({
         >
           <div
             role={tone === "danger" || tone === "warning" ? "alert" : "status"}
-            className={cn("flex items-start gap-3 rounded-xl border p-4 text-sm", t.box, className)}
+            className={cn("flex items-start gap-3 rounded-[24px] border p-4 sm:p-5 text-sm", t.box, className)}
             {...props}
           >
             {icon !== false && (
@@ -85,7 +85,7 @@ export function Alert({
                 type="button"
                 aria-label="Dismiss"
                 onClick={() => setVisible(false)}
-                className="-mr-1 -mt-1 grid size-7 shrink-0 place-items-center rounded-lg text-neutral-400 outline-none transition hover:bg-black/5 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-neutral-400/50 active:scale-95 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:ring-neutral-600/60"
+                className="-mr-1 -mt-1 grid size-7 shrink-0 place-items-center rounded-full text-neutral-400 outline-none transition hover:bg-black/5 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-neutral-400/50 active:scale-95 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:ring-neutral-600/60 cursor-pointer"
               >
                 <X className="size-4" />
               </button>

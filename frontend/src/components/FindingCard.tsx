@@ -37,7 +37,7 @@ export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardPr
         className="flex w-full items-center gap-3 px-4 py-3 text-left"
       >
         <SeverityBadge severity={finding.severity} pulse={finding.severity === "critical"} />
-        <span className="hidden rounded-md border border-border bg-background-secondary/60 px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:inline-block">
+        <span className="hidden rounded-full border border-border bg-background-secondary/60 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:inline-block">
           {finding.category}
         </span>
         <h3 className="flex-1 truncate font-semibold text-foreground">{finding.title}</h3>
@@ -76,7 +76,7 @@ export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardPr
               {!showFix ? (
                 <button
                   onClick={() => setShowFix(true)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary-glow transition-all hover:bg-primary/20 hover:shadow-glow-sm"
+                  className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-5 py-2 text-sm font-semibold text-primary-glow transition-all hover:bg-primary/20 hover:shadow-glow-sm cursor-pointer"
                 >
                   <Sparkles className="h-4 w-4" /> View AI Fix
                 </button>
@@ -94,12 +94,12 @@ export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardPr
                   )}
                   <CodeBlock code={finding.fix_code} language="fix" blurred={!isPro} />
                   {!isPro && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-lg bg-background/70 backdrop-blur-[2px]">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-background/70 backdrop-blur-[2px]">
                       <Lock className="h-5 w-5 text-primary-glow" />
                       <p className="text-sm font-semibold text-foreground">Upgrade to Pro to unlock AI fixes</p>
                       <Link
                         to="/login?plan=pro&period=monthly"
-                        className="rounded-md bg-gradient-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow-sm transition-transform hover:scale-105"
+                        className="rounded-full bg-gradient-primary px-5 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow-sm transition-transform hover:scale-105"
                       >
                         Upgrade
                       </Link>

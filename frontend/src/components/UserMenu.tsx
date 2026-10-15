@@ -64,7 +64,7 @@ export function UserMenu() {
             >
               <span
                 className={cn(
-                  "rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                  "rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
                   planColors[plan]
                 )}
               >
@@ -117,7 +117,7 @@ export function UserMenu() {
                 <Link
                   to="/dashboard"
                   onClick={() => setIslandState("collapsed")}
-                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/10 transition-colors w-full text-left"
+                  className="flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/10 transition-colors w-full text-left"
                 >
                   <LayoutDashboard className="h-4 w-4 text-[#00D68F]" />
                   <span>Dashboard</span>
@@ -127,7 +127,7 @@ export function UserMenu() {
                   <Link
                     to="/pricing"
                     onClick={() => setIslandState("collapsed")}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 transition-colors w-full text-left"
+                    className="flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-semibold text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 transition-colors w-full text-left"
                   >
                     <Sparkles className="h-4 w-4 text-amber-400" />
                     <span>Upgrade to Pro</span>
@@ -138,7 +138,7 @@ export function UserMenu() {
                   type="button"
                   id="signout-btn"
                   onClick={handleSignOut}
-                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors w-full text-left cursor-pointer"
+                  className="flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors w-full text-left cursor-pointer"
                 >
                   <LogOut className="h-4 w-4 text-rose-400" />
                   <span>Sign out</span>
@@ -150,7 +150,7 @@ export function UserMenu() {
                 <button
                   type="button"
                   onClick={() => setIslandState("expanded")}
-                  className="inline-flex items-center gap-1 text-[11px] text-neutral-400 hover:text-white transition-colors py-1 px-2 rounded-md hover:bg-white/5 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] text-neutral-400 hover:text-white transition-colors py-1 px-3 rounded-full hover:bg-white/5 cursor-pointer"
                 >
                   <ArrowLeft className="w-3 h-3" />
                   <span>Back</span>

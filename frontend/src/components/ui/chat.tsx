@@ -124,14 +124,14 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             type="button"
             whileTap={shouldReduceMotion ? undefined : { scale: 0.94 }}
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="p-1.5 rounded-lg border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100/60 dark:bg-neutral-900/60 text-text-muted hover:text-text-primary md:hidden focus-ring cursor-pointer"
+            className="p-1.5 rounded-full border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100/60 dark:bg-neutral-900/60 text-text-muted hover:text-text-primary md:hidden focus-ring cursor-pointer"
             aria-label="Toggle chat thread history"
           >
             <Menu className="w-4 h-4" />
           </motion.button>
         )}
 
-        <div className="w-7 h-7 rounded-lg bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center text-text-primary shrink-0 shadow-xs">
+        <div className="w-7 h-7 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center text-text-primary shrink-0 shadow-xs">
           <Bot className="w-4 h-4" />
         </div>
 
@@ -139,7 +139,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           <div className="flex items-center gap-2">
             <h3 className="text-xs font-semibold text-text-primary truncate">{title}</h3>
             {modelBadge && (
-              <span className="rounded-md border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100/60 dark:bg-neutral-900/60 px-1.5 py-0.5 font-sans text-[10px] text-text-muted">
+              <span className="rounded-full border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100/60 dark:bg-neutral-900/60 px-2 py-0.5 font-sans text-[10px] text-text-muted">
                 {modelBadge}
               </span>
             )}
@@ -155,7 +155,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           onClick={onClearChat}
           title="Clear messages"
           aria-label="Clear chat history"
-          className="p-1.5 rounded-lg border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100/60 dark:bg-neutral-900/60 text-text-muted hover:text-text-primary hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors focus-ring cursor-pointer"
+          className="p-1.5 rounded-full border border-neutral-200/80 dark:border-neutral-800 bg-neutral-100/60 dark:bg-neutral-900/60 text-text-muted hover:text-text-primary hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors focus-ring cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </motion.button>
@@ -682,7 +682,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   onClick={() => fileInputRef.current?.click()}
                   title="Attach file or image"
                   aria-label="Attach file"
-                  className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors focus-ring cursor-pointer"
+                  className="p-1.5 rounded-full text-text-muted hover:text-text-primary hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors focus-ring cursor-pointer"
                 >
                   <Paperclip className="w-3.5 h-3.5" />
                 </button>
@@ -703,7 +703,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             aria-label="Send message"
             style={accentColor ? { backgroundColor: accentColor } : undefined}
             className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-text-primary text-background hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all font-medium text-xs focus-ring cursor-pointer shadow-xs',
+              'flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-text-primary text-background hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all font-medium text-xs focus-ring cursor-pointer shadow-xs',
               accentColor && 'text-white'
             )}
           >

@@ -57,18 +57,18 @@ export const NeonEdgeButton: React.FC<NeonEdgeButtonProps> = ({
 
   const sizeStyles = {
     sm: {
-      btn: 'min-h-9 rounded-lg text-xs',
-      inner: 'min-h-[34px] rounded-[7px] px-3.5 py-1.5',
+      btn: 'min-h-9 rounded-full text-xs',
+      inner: 'min-h-[34px] rounded-full px-4 py-1.5',
       icon: 'h-3.5 w-3.5',
     },
     md: {
-      btn: 'min-h-11 rounded-[10px] text-sm',
-      inner: 'min-h-[42px] rounded-[9px] px-5 py-2.5',
+      btn: 'min-h-11 rounded-full text-sm',
+      inner: 'min-h-[42px] rounded-full px-6 py-2.5',
       icon: 'h-4 w-4',
     },
     lg: {
-      btn: 'min-h-12 rounded-xl text-base',
-      inner: 'min-h-[46px] rounded-[11px] px-6 py-3',
+      btn: 'min-h-12 rounded-full text-base',
+      inner: 'min-h-[46px] rounded-full px-7 py-3',
       icon: 'h-5 w-5',
     },
   };

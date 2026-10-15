@@ -63,7 +63,7 @@ export function Breadcrumb({
   );
 
   const linkBase =
-    "relative flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold outline-none transition-colors select-none";
+    "relative flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold outline-none transition-colors select-none";
 
   return (
     <nav aria-label="Breadcrumb" className={cn("inline-flex items-center", className)} {...props}>
@@ -83,7 +83,7 @@ export function Breadcrumb({
                   type="button"
                   aria-label="Show hidden pages"
                   onClick={() => setExpanded(true)}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 outline-none transition-colors cursor-pointer"
+                  className="grid h-8 w-8 place-items-center rounded-full text-neutral-400 hover:text-white hover:bg-white/10 outline-none transition-colors cursor-pointer"
                 >
                   <Ellipsis className="size-4" />
                 </button>
@@ -133,7 +133,7 @@ export function Breadcrumb({
                     <motion.span
                       layoutId={`${uid}-active`}
                       transition={spring}
-                      className="absolute inset-0 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/30 shadow-[0_0_12px_rgba(0,214,143,0.2)]"
+                      className="absolute inset-0 rounded-full bg-[#00D68F]/15 border border-[#00D68F]/30 shadow-[0_0_12px_rgba(0,214,143,0.2)]"
                     />
                   )}
 
@@ -142,7 +142,7 @@ export function Breadcrumb({
                     <motion.span
                       layoutId={`${uid}-hover`}
                       transition={spring}
-                      className="absolute inset-0 rounded-lg bg-white/10"
+                      className="absolute inset-0 rounded-full bg-white/10"
                     />
                   )}
 
@@ -159,7 +159,7 @@ export function Breadcrumb({
                     <motion.span
                       layoutId={`${uid}-active`}
                       transition={spring}
-                      className="absolute inset-0 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/30"
+                      className="absolute inset-0 rounded-full bg-[#00D68F]/15 border border-[#00D68F]/30"
                     />
                   )}
                   {body}

@@ -67,7 +67,7 @@ export default function Pricing() {
           </div>
           <button
             onClick={() => navigate("/login")}
-            className="w-full py-3 px-4 rounded-md border border-[#1E1E2E] bg-[#16161F] text-white font-bold transition-colors hover:bg-white/[0.02] mb-8"
+            className="w-full py-3 px-6 rounded-full border border-[#1E1E2E] bg-[#16161F] text-white font-bold transition-colors hover:bg-white/[0.02] mb-8 cursor-pointer"
           >
             Start free
           </button>
@@ -122,7 +122,7 @@ export default function Pricing() {
           </NeonEdgeButton>
           <button
             onClick={() => navigate("/login?plan=pro&period=1week")}
-            className="w-full py-2 px-4 rounded-md border border-[#00D68F]/30 bg-transparent text-[#00D68F] text-sm font-semibold transition-colors hover:bg-[#00D68F]/10 mb-8"
+            className="w-full py-2.5 px-6 rounded-full border border-[#00D68F]/30 bg-transparent text-[#00D68F] text-sm font-semibold transition-colors hover:bg-[#00D68F]/10 mb-8 cursor-pointer"
           >
             Start 1-Week Trial for $5
           </button>

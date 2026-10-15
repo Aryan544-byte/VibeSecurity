@@ -92,7 +92,7 @@ const Audit = () => {
                 key={demo}
                 type="button"
                 onClick={() => handleSendMessage(demo)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-[#161F28] hover:border-[#00D68F]/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#161F28] hover:border-[#00D68F]/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
               >
                 <span>{demo.replace("https://", "")}</span>
                 <ExternalLink className="w-3 h-3 opacity-60" />
@@ -387,7 +387,7 @@ const Audit = () => {
             <button
               type="button"
               onClick={handleResetChat}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-[#141B22] hover:bg-[#1E293B] hover:border-white/20 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-white/10 bg-[#141B22] hover:bg-[#1E293B] hover:border-white/20 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>New Audit</span>
@@ -463,24 +463,24 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
         <RiskGauge score={result.risk_score} level={result.risk_level} />
         <div className="flex flex-col justify-center gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-            <span className="rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5">
+            <span className="rounded-full border border-white/10 bg-[#141B22] px-3 py-0.5">
               Scan {result.scan_id.slice(0, 8)}
             </span>
             {result.url && (
-              <span className="truncate max-w-[200px] sm:max-w-md rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5 font-mono text-emerald-400">
+              <span className="truncate max-w-[200px] sm:max-w-md rounded-full border border-white/10 bg-[#141B22] px-3 py-0.5 font-mono text-emerald-400">
                 {result.url}
               </span>
             )}
-            <span className="rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5">
+            <span className="rounded-full border border-white/10 bg-[#141B22] px-3 py-0.5">
               {result.scan_duration_seconds.toFixed(2)}s
             </span>
             {result.js_bundles_scanned !== undefined && (
-              <span className="rounded-md border border-white/10 bg-[#141B22] px-2 py-0.5">
+              <span className="rounded-full border border-white/10 bg-[#141B22] px-3 py-0.5">
                 {result.js_bundles_scanned} bundles
               </span>
             )}
             {result.ai_enhanced && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary text-[11px]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-3 py-0.5 text-primary text-[11px]">
                 <Sparkles className="h-3 w-3" /> AI enhanced × {result.ai_enhanced_count ?? 0}
               </span>
             )}
@@ -530,7 +530,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
           {isPro && (
             <button
               onClick={() => window.open(`${API_BASE}/api/v1/reports/${result.scan_id}`, "_blank")}
-              className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-all hover:bg-primary/20 cursor-pointer"
+              className="flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-semibold text-primary transition-all hover:bg-primary/20 cursor-pointer"
             >
               Download PDF Report
             </button>
@@ -538,7 +538,7 @@ function ResultsView({ result, filter, onFilter, filtered, isPro, onRestart }: R
           {onRestart && (
             <button
               onClick={onRestart}
-              className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#141B22] px-3 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
+              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-[#141B22] px-4 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Scan Another URL</span>
