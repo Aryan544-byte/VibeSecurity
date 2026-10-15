@@ -55,20 +55,24 @@ const App = () => {
           {/* Global Star Field — vivid twinkling stars visible on every page */}
           <StarBackground />
 
-          {/* Ambient Cyber Sparkles — subtle particles layered on top */}
+          {/* Ambient Cyber Sparkles — EasyUI mixed shapes & attract cursor dynamics */}
           <div className="fixed inset-0 pointer-events-none z-[1] overflow-hidden">
             <SparklesCore
               id="global-sparkles-ambient"
               background="transparent"
-              minSize={0.5}
-              maxSize={1.4}
-              particleDensity={18}
+              minSize={0.8}
+              maxSize={2.8}
+              particleDensity={110}
+              particleShape="mixed"
+              cursorMode="attract"
+              cursorRadius={180}
               className="w-full h-full"
-              particleColors={["#00D68F", "#38BDF8", "#FFFFFF"]}
-              speed={0.3}
+              particleColors={["#FFFFFF", "#F8FAFC", "#E2E8F0", "#38BDF8", "#00D68F"]}
+              speed={0.6}
               twinkle
-              interactive={false}
-              opacity={0.45}
+              twinkleSpeed={1.2}
+              interactive={true}
+              opacity={0.85}
             />
           </div>
 
