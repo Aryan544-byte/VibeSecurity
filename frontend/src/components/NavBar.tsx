@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Home, Shield, LayoutDashboard, Tag } from "lucide-react";
+import { Home, Shield, LayoutDashboard, Tag, LogIn } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { UserMenu } from "@/components/UserMenu";
 import { LoginModal } from "@/components/LoginModal";
@@ -8,7 +8,7 @@ import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 
 export function NavBar() {
-  const { user, loading } = useAuth();
+  const { user } = useAuth();
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const location = useLocation();
   const pathname = location.pathname;
@@ -18,17 +18,18 @@ export function NavBar() {
     { label: "Scan", to: "/audit", icon: <Shield className="size-3.5" />, isActive: pathname.startsWith("/audit") },
     { label: "Dashboard", to: "/dashboard", icon: <LayoutDashboard className="size-3.5" />, isActive: pathname.startsWith("/dashboard") },
     { label: "Pricing", to: "/pricing", icon: <Tag className="size-3.5" />, isActive: pathname.startsWith("/pricing") },
+    ...(!user ? [{ label: "Log In", to: "/login", icon: <LogIn className="size-3.5 text-emerald-400" />, isActive: pathname.startsWith("/login") }] : []),
   ];
 
   return (
-    <header className="sticky top-0 z-50 bg-[#060A0E] border-b border-border/10">
-      <div className="container flex h-16 items-center justify-between px-6 mx-auto">
+    <header className="sticky top-0 z-50 bg-[#060A0E]/95 backdrop-blur-md border-b border-white/10">
+      <div className="container flex h-16 items-center justify-between px-3 sm:px-6 mx-auto">
         {/* Logo */}
-        <Link to="/" className="flex items-center gap-2">
+        <Link to="/" className="flex items-center gap-2 shrink-0">
           <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg">
             <img src="/logo.png" alt="VibeSecurity Logo" className="h-full w-full object-cover" />
           </div>
-          <span className="text-lg font-bold text-white">
+          <span className="text-base sm:text-lg font-bold text-white tracking-tight">
             VibeSecurity
           </span>
         </Link>
@@ -43,7 +44,7 @@ export function NavBar() {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {user ? (
             <UserMenu />
           ) : (
@@ -52,9 +53,10 @@ export function NavBar() {
                 id="nav-login-btn"
                 type="button"
                 onClick={() => setLoginModalOpen(true)}
-                className="rounded-full px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold text-white bg-white/5 hover:bg-white/10 hover:text-white transition-all cursor-pointer border border-white/15 shadow-sm"
+                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 sm:px-5 sm:py-2 text-xs sm:text-sm font-bold text-white bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,214,143,0.2)]"
               >
-                Log In
+                <LogIn className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Log In</span>
               </button>
               <NeonEdgeButton
                 as={Link}
