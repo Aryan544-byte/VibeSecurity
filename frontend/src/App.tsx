@@ -19,6 +19,7 @@ import Terms from "./pages/Terms.tsx";
 import Contact from "./pages/Contact.tsx";
 import { ScrollToTop } from "./components/ScrollToTop.tsx";
 import { StarBackground } from "./components/StarBackground.tsx";
+import { GlobalPushAlert } from "./components/GlobalPushAlert.tsx";
 
 const queryClient = new QueryClient();
 
@@ -51,6 +52,7 @@ const App = () => {
         <Sonner />
         <BrowserRouter>
           <ScrollToTop />
+          <GlobalPushAlert />
 
           {/* Ambient Cyber Sparkles — EasyUI mixed shapes with repulse cursor dynamics */}
           <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
