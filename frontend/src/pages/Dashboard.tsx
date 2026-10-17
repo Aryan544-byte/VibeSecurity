@@ -458,7 +458,11 @@ export default function Dashboard() {
 
   const handleSaveRepo = () => {
     if (!repoInputVal.trim()) return;
-    const clean = repoInputVal.trim().replace(/^https?:\/\/github\.com\//i, "");
+    const clean = repoInputVal
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, "")
+      .replace(/\.git$/i, "")
+      .replace(/\/+$/, "");
     setLockedRepo(clean);
     localStorage.setItem("vibeguard_locked_repo", clean);
     setIsEditingRepo(false);
