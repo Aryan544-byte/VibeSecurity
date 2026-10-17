@@ -2,8 +2,18 @@ let createClient;
 try {
   createClient = require("@supabase/supabase-js").createClient;
 } catch {
-  const path = require("path");
-  createClient = require(path.resolve(__dirname, "../frontend/node_modules/@supabase/supabase-js")).createClient;
+  try {
+    const path = require("path");
+    createClient = require(path.resolve(process.cwd(), "node_modules/@supabase/supabase-js")).createClient;
+  } catch {
+    try {
+      const path = require("path");
+      createClient = require(path.resolve(__dirname, "../frontend/node_modules/@supabase/supabase-js")).createClient;
+    } catch {
+      console.warn("@supabase/supabase-js not found in current directory or frontend");
+      process.exit(1);
+    }
+  }
 }
 
 const SUPABASE_URL =
