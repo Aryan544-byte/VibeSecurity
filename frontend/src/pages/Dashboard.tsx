@@ -25,6 +25,7 @@ import {
   Radio,
   FileCode2,
   Mail,
+  Eye,
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -39,6 +40,7 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { AdvancedDataTable, type ColumnDef } from "@/components/ui/advanced-data-table";
 import { Badge } from "@/components/ui/badge";
 import { GlitchText } from "@/components/ui/glitch-text";
+import { StreamDetailModal } from "@/components/StreamDetailModal";
 import { cn } from "@/lib/utils";
 import {
   LineChart,
@@ -248,6 +250,7 @@ export default function Dashboard() {
 
   const [streamFilter, setStreamFilter] = useState<"all" | "malicious" | "safe">("all");
   const [isRealtimeSynced, setIsRealtimeSynced] = useState(false);
+  const [selectedStreamItem, setSelectedStreamItem] = useState<InterceptionItem | null>(null);
   const realtimeChannelRef = useRef<any>(null);
 
   // Floating Top-Middle Push Alert State (EasyUI alert format)
@@ -1038,6 +1041,25 @@ export default function Dashboard() {
                   <div className="flex items-center gap-2 shrink-0 sm:self-center">
                     <button
                       type="button"
+                      onClick={() => {
+                        const matching = interceptionStream.find((i) => i.id === activeIntrusionAlert.id) || {
+                          id: activeIntrusionAlert.id,
+                          type: "malicious" as const,
+                          threat: activeIntrusionAlert.threat,
+                          repo: activeIntrusionAlert.repo,
+                          branch: activeIntrusionAlert.branch,
+                          committer: activeIntrusionAlert.committer,
+                          time: activeIntrusionAlert.timestamp,
+                        };
+                        setSelectedStreamItem(matching);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Inspect Details</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveIntrusionAlert(null)}
                       className="px-4 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
@@ -1472,9 +1494,13 @@ export default function Dashboard() {
                         .map((inc) => {
                           const isMal = inc.type === "malicious";
                           return (
-                            <tr key={inc.id} className="hover:bg-white/[0.02] transition-colors">
-                              <td className={cn("px-3.5 py-2.5 font-bold", isMal ? "text-red-400" : "text-emerald-400")}>
-                                {inc.id}
+                            <tr
+                              key={inc.id}
+                              onClick={() => setSelectedStreamItem(inc)}
+                              className="hover:bg-white/[0.04] transition-colors cursor-pointer group"
+                            >
+                              <td className={cn("px-3.5 py-2.5 font-bold flex items-center gap-1.5", isMal ? "text-red-400" : "text-emerald-400")}>
+                                <span className="group-hover:underline underline-offset-4">{inc.id}</span>
                               </td>
                               <td className="px-3.5 py-2.5 font-sans">
                                 {isMal ? (
@@ -1508,14 +1534,30 @@ export default function Dashboard() {
                                 {inc.time}
                               </td>
                               <td className="px-3.5 py-2.5 text-right font-sans">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteStreamItem(inc.id)}
-                                  title="Delete stream record"
-                                  className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedStreamItem(inc);
+                                    }}
+                                    title="Open full incident report"
+                                    className="p-1 rounded text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteStreamItem(inc.id);
+                                    }}
+                                    title="Delete stream record"
+                                    className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1554,6 +1596,15 @@ export default function Dashboard() {
           
         </div>
       </div>
+
+      {/* Real-Time Stream Detail Inspection Modal */}
+      <StreamDetailModal
+        isOpen={!!selectedStreamItem}
+        onClose={() => setSelectedStreamItem(null)}
+        item={selectedStreamItem}
+        onDelete={handleDeleteStreamItem}
+      />
+
       <Footer />
     </div>
   );
