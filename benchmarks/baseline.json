@@ -1,0 +1,42 @@
+{
+  "cases": 28,
+  "rules": {
+    "detection_rate": 0.857,
+    "false_alarm_rate": 0.214,
+    "reports_that_are_wrong": 0.2,
+    "missed": [
+      "cmdi-py",
+      "idor-js"
+    ],
+    "false_alarms": [
+      "sqli-py-ok",
+      "cmdi-js-ok",
+      "redirect-js-ok"
+    ]
+  },
+  "ai_engine": {
+    "detection_rate": 0.857,
+    "false_alarm_rate": 0.143,
+    "reports_that_are_wrong": 0.143,
+    "missed": [
+      "redirect-js",
+      "jwt-js"
+    ],
+    "false_alarms": [
+      "sqli-js-ok",
+      "sqli-py-ok"
+    ]
+  },
+  "combined": {
+    "detection_rate": 1.0,
+    "false_alarm_rate": 0.286,
+    "reports_that_are_wrong": 0.222,
+    "missed": [],
+    "false_alarms": [
+      "sqli-js-ok",
+      "sqli-py-ok",
+      "cmdi-js-ok",
+      "redirect-js-ok"
+    ]
+  }
+}

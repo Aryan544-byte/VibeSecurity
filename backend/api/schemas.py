@@ -40,6 +40,7 @@ class ScanResponse(BaseModel):
     js_bundles_scanned: int
     endpoints_discovered: int
     supabase_detected: bool
+    scan_mode: str = "passive"
 
 
 class CodeScanRequest(BaseModel):

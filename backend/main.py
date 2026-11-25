@@ -57,6 +57,8 @@ from api.ai_routes import router as ai_router
 app.include_router(ai_router, prefix="/api/v1")
 from api.incidents import router as incidents_router
 app.include_router(incidents_router, prefix="/api/v1")
+from api.ownership import router as ownership_router
+app.include_router(ownership_router, prefix="/api/v1")
 
 
 @app.get("/")

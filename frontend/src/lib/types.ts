@@ -31,6 +31,8 @@ export interface ScanResult {
   scan_duration_seconds: number;
   js_bundles_scanned?: number;
   endpoints_discovered?: number;
+  // URL scans: "active" only for a verified site
+  scan_mode?: "passive" | "active";
   // Repository scans only
   files_scanned?: number;
   files_skipped?: number;

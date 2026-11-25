@@ -37,3 +37,6 @@ def rate_limit_email(request: Request):
 
 def rate_limit_incident(request: Request):
     check_rate_limit(request, "incident", max_requests=30, window_seconds=60)
+
+def rate_limit_ownership(request: Request):
+    check_rate_limit(request, "ownership", max_requests=20, window_seconds=60)

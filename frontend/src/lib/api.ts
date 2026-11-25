@@ -77,3 +77,27 @@ export async function scanRepo(repo: string): Promise<ScanResult> {
   }
   return res.json();
 }
+
+export interface OwnershipChallenge {
+  host: string;
+  file_path: string;
+  file_content: string;
+  meta_tag: string;
+}
+
+async function ownership<T>(action: "challenge" | "check", url: string): Promise<T> {
+  const res = await fetch(`${API_BASE}/api/v1/ownership/${action}`, {
+    method: "POST",
+    headers: await getAuthHeader(),
+    body: JSON.stringify({ url }),
+  });
+  if (res.status === 401) throw new Error("Sign in to verify your site");
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail ?? `Verification failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export const getOwnershipChallenge = (url: string) => ownership<OwnershipChallenge>("challenge", url);
+export const checkOwnership = (url: string) => ownership<{ verified: boolean }>("check", url);
