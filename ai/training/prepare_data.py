@@ -113,7 +113,8 @@ def extract(lines, db_path: Path) -> dict:
         if not match or match.group(2).lower() not in KEEP:
             continue
         table = match.group(2).lower()
-        scratch.execute(statement)
+        # sqlite3 refuses a statement containing a null character
+        scratch.execute(statement.replace(chr(0), ""))
         if match.group(1).upper() != "INSERT INTO":
             continue
         columns = KEEP[table]
