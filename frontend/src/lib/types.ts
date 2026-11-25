@@ -38,6 +38,11 @@ export interface ScanResult {
   files_skipped?: number;
   truncated?: boolean;
   ci_configured?: boolean;
+  dependency_check?: "ok" | "partial" | "failed" | "none";
+  dependencies_checked?: number;
+  dependencies_unchecked?: number;
+  manifests_unreadable?: number;
+  exploited_list_available?: boolean;
   ai_enhanced?: boolean;
   ai_enhanced_count?: number;
 }

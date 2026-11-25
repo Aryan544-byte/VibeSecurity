@@ -102,3 +102,25 @@ async function ownership<T>(action: "challenge" | "check", url: string): Promise
 
 export const getOwnershipChallenge = (url: string) => ownership<OwnershipChallenge>("challenge", url);
 export const checkOwnership = (url: string) => ownership<{ verified: boolean }>("check", url);
+
+// What to tell the user about the dependency lookup of a repository scan
+export function describeDependencyCheck(result: ScanResult): string {
+  const checked = result.dependencies_checked ?? 0;
+  const unchecked = result.dependencies_unchecked ?? 0;
+  const unreadable = result.manifests_unreadable ?? 0;
+  const exploitedNote = result.exploited_list_available === false
+    ? " The list of actively exploited flaws was unavailable."
+    : "";
+  switch (result.dependency_check) {
+    case "failed":
+      return "⚠️ Dependencies were NOT checked: the vulnerability database could not be reached.";
+    case "none":
+      return "No dependency files with exact versions were found.";
+    case "partial":
+      return `⚠️ Checked ${checked} dependencies. ${unchecked} had no exact version and ${unreadable} dependency files were not read; commit a lockfile for full coverage.${exploitedNote}`;
+    case "ok":
+      return `Checked ${checked} dependencies against OSV.${exploitedNote}`;
+    default:
+      return "";
+  }
+}
