@@ -7,6 +7,24 @@ from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+async def run_passive_probes(base_url: str, bundle_urls: List[str]) -> List[Dict[str, Any]]:
+    """Checks that only load the home page and its own scripts."""
+    findings = []
+    async with GuardedAsyncClient(timeout=5.0, verify=False) as client:
+        results = await asyncio.gather(
+            probe_cookie_security(client, base_url),
+            probe_mixed_content(client, base_url),
+            probe_js_library_versions(client, bundle_urls),
+            return_exceptions=True,
+        )
+    for r in results:
+        if isinstance(r, dict) and r:
+            findings.append(r)
+        elif isinstance(r, list):
+            findings.extend(r)
+    return findings
+
+
 async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: List[str]) -> List[Dict[str, Any]]:
     """Runs active network probes in parallel."""
     findings = []

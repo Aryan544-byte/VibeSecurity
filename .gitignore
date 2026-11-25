@@ -56,3 +56,6 @@ Postman-Setup.exe
 
 # Local learning data (can contain scanned code)
 ai/data/
+
+# Active test log
+backend/data/

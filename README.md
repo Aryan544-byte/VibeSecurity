@@ -95,6 +95,36 @@ CI can report each result to your own dashboard. Only you receive it, and browse
 3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
    `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
 
+## Website Scans: Passive and Active
+
+Anyone gets a **passive** scan: it reads only what a normal visit loads.
+**Active** tests (rate limits, database and storage access, probing) run only for a signed-in user
+who has proven control of the site with the token file or meta tag shown after a scan.
+Set `OWNERSHIP_SECRET` on the backend. Each active test is recorded in `AUDIT_LOG`.
+
+## Benchmark
+
+```powershell
+backend\venv\Scripts\python benchmarks\run.py
+```
+
+Scores the rules and AI engine against `benchmarks/baseline.json`. The 28 built-in cases are a
+small hand-written smoke test, not a measure of real-world accuracy.
+
+## Training the Code Model
+
+Run in its own terminal. It downloads CVEfixes (about 12.7 GB), prepares the data, trains
+`microsoft/codebert-base` on your GPU and scores the result. Press Ctrl+C once to stop; running
+it again continues. Everything is written to `ai/training/data/` and `ai/training/runs/`,
+which are not committed to git, so back up `runs/` yourself.
+
+```powershell
+D:\Scanner\VibeSecurity\ai\training\train.bat
+```
+
+Before using a trained model commercially: CVEfixes data is CC BY 4.0 (credit the authors), and
+the `codebert-base` model page states no licence.
+
 ## Monetization
 
 | Tier | Price | Features |

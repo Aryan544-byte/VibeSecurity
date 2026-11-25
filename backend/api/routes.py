@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from api.limiter import rate_limit_scan, rate_limit_email
 from scanner.repo_scanner import RepoScanError, scan_repo
 from api.auth import get_user_plan, require_user
+from api.ownership import audit_active_scan, find_proof
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
 from scanner.url_scanner import run_url_scan
 from scanner.rls_analyzer import analyze_rls_policies
@@ -33,6 +34,20 @@ def get_ai_limit(req: Request) -> str:
     return "10/minute"
 
 
+async def run_authorised_scan(request: Request, url: str) -> dict:
+    """Active tests only for a signed-in user who has proven control of the site."""
+    user, method = None, None
+    try:
+        user = await require_user(request)
+    except HTTPException:
+        pass  # anonymous visitors get the passive scan
+    if user:
+        method = await find_proof(user["id"], url)
+    if method:
+        audit_active_scan(user["id"], url, method)
+    return await run_url_scan(url, active=bool(method))
+
+
 @router.post("/scan/url", response_model=ScanResponse, dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def scan_url(request: Request, payload: ScanRequest):
     """
@@ -50,7 +65,7 @@ async def scan_url(request: Request, payload: ScanRequest):
     logger.info(f"Scan requested for: {url}")
 
     try:
-        result = await run_url_scan(url)
+        result = await run_authorised_scan(request, url)
         return result
     except Exception as e:
         logger.error(f"Scan failed for {url}: {e}")
@@ -261,7 +276,7 @@ async def full_scan(request: Request, payload: ScanRequest):
     One call, full results.
     """
     # Step 1 — run URL scan
-    url_result = await run_url_scan(payload.url)
+    url_result = await run_authorised_scan(request, clean_url(payload.url))
 
     if url_result.get("status") == "failed":
         raise HTTPException(status_code=400, detail=url_result.get("error"))

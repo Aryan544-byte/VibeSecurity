@@ -9,9 +9,9 @@ from scanner.header_auditor import audit_headers
 from scanner.endpoint_discovery import discover_endpoints, generate_endpoint_findings
 from scanner.rate_prober import probe_rate_limits
 from scanner.supabase_rls_tester import run_rls_scan
-from scanner.active_prober import run_active_probes
+from scanner.active_prober import run_active_probes, run_passive_probes
 from scanner.cloud_storage_tester import audit_cloud_storage
-from scanner.vulnerability_scanner import run_vulnerability_scans
+from scanner.vulnerability_scanner import run_passive_checks, run_vulnerability_scans
 from scanner.sca_scanner import run_sca_scan
 from utils.logger import get_logger
 from utils.net_guard import is_public_url_async
@@ -22,10 +22,11 @@ from scanner.ai_analyzer import check_ai_available
 logger = get_logger(__name__)
 
 
-async def run_url_scan(url: str) -> Dict[str, Any]:
+async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
     """
     Master scan orchestrator.
-    Runs all Phase 1 checks and returns unified result.
+    Passive checks read only what any visitor's browser loads. Active checks
+    send probes and must only be requested after proof of ownership.
     """
     start_time = time.monotonic()
     url = clean_url(url)
@@ -103,7 +104,8 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
     # ── Step 5: Probe rate limits ─────────────────────────────────────────────
     logger.info("Step 5/6 — Probing rate limits")
     api_routes = endpoint_data.get("api_routes", [])
-    rate_findings_raw = await probe_rate_limits(api_routes, url)
+    rate_findings_raw = await probe_rate_limits(
+        [r for r in api_routes if r.startswith("/")], url) if active else []
 
     for f in rate_findings_raw:
         all_findings.append(_format_finding(
@@ -119,7 +121,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
     # ── Step 6: RLS test with Supabase anon key ───────────────────────────────
     logger.info("Step 6/8 — Testing Supabase RLS with anon key")
     supabase_tables = endpoint_data.get("supabase_tables", [])
-    rls_result = await run_rls_scan(js_content, supabase_tables)
+    rls_result = await run_rls_scan(js_content, supabase_tables) if active else {}
 
     for f in rls_result.get("findings", []):
         all_findings.append(_format_finding(
@@ -135,7 +137,8 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
     # ── Step 7: Active Network Probing ────────────────────────────────────────
     logger.info("Step 7/8 — Running active network probes (Source Maps, CORS, GraphQL, Paths)")
     endpoints_to_test = endpoint_data.get("api_routes", [])
-    active_findings = await run_active_probes(url, bundle_urls, endpoints_to_test)
+    active_findings = (await run_active_probes(url, bundle_urls, endpoints_to_test) if active
+                       else await run_passive_probes(url, bundle_urls))
     for f in active_findings:
         all_findings.append(_format_finding(
             id=f["id"],
@@ -150,7 +153,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
 
     # ── Step 8: Cloud Storage Exposure Tests ──────────────────────────────────
     logger.info("Step 8/8 — Testing cloud storage bucket access")
-    storage_findings = await audit_cloud_storage(js_content)
+    storage_findings = await audit_cloud_storage(js_content) if active else []
     for f in storage_findings:
         all_findings.append(_format_finding(
             id=f["id"],
@@ -165,7 +168,8 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
 
     # ── Step 9: Advanced Vulnerability Scans ─────────────────────────────────
     logger.info("Step 9/10 — Running advanced vulnerability checks (CVE-2025-29927, SSRF, Enumeration, JWT, CSP...)")
-    vuln_findings = await run_vulnerability_scans(url, js_content, response_headers)
+    vuln_findings = (await run_vulnerability_scans(url, js_content, response_headers) if active
+                     else await run_passive_checks(url, js_content, response_headers))
     for f in vuln_findings:
         all_findings.append(_format_finding(
             id=f["id"],
@@ -180,7 +184,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
 
     # ── Step 10: SCA — Package CVE check + S3 Bucket Scan ────────────────────
     logger.info("Step 10/11 — SCA: package.json CVE scan (OSV.dev) + AWS S3 bucket testing")
-    sca_findings = await run_sca_scan(js_content, url)
+    sca_findings = await run_sca_scan(js_content, url) if active else []
     for f in sca_findings:
         all_findings.append(_format_finding(
             id=f["id"],
@@ -230,6 +234,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
         "scan_id": scan_id,
         "url": url,
         "status": "complete",
+        "scan_mode": "active" if active else "passive",
         "risk_score": risk_score,
         "risk_level": _risk_level(risk_score),
         "findings": all_findings,

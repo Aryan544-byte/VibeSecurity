@@ -962,69 +962,7 @@ class PatternLearner:
         else:
             return "false_positive_recorded"
 
-    # ---- Pattern generation ----
-
-    def generate_pattern(self, examples: list, vuln_type: str) -> dict:
-        """
-        Given a list of vulnerable code snippets and a vuln_type, generate a
-        new regex pattern and store it.
-
-        Returns
-        -------
-        dict
-            ``{pattern_id, regex, validation}`` or ``{error}``.
-        """
-        if not examples:
-            return {"error": "No examples provided"}
-
-        # Normalise whitespace
-        cleaned = [e.strip() for e in examples if e.strip()]
-        if not cleaned:
-            return {"error": "All examples empty after cleaning"}
-
-        regex = self.generator.create_flexible_regex(cleaned)
-        if not regex:
-            return {"error": "Could not derive a regex from examples"}
-
-        # Pull negative examples from DB
-        conn = self.sig_db._get_conn()
-        neg_rows = conn.execute(
-            "SELECT code_snippet FROM examples WHERE vuln_type = ? AND is_positive = 0 LIMIT 50",
-            (vuln_type,),
-        ).fetchall()
-        negatives = [r[0] for r in neg_rows]
-
-        validation = self.generator.validate_regex(regex, cleaned, negatives)
-        if not validation.get("valid"):
-            return {"error": f"Generated regex is invalid: {validation.get('error')}"}
-
-        # Only store if precision is acceptable
-        if validation["precision"] < 0.5:
-            return {
-                "error": "Generated pattern has too low precision",
-                "validation": validation,
-                "regex": regex,
-            }
-
-        name = f"learned_{vuln_type}_{hashlib.md5(regex.encode()).hexdigest()[:8]}"
-        sig_id = self.sig_db.add_signature(
-            name=name,
-            regex=regex,
-            vuln_type=vuln_type,
-            severity="medium",
-            description=f"Auto-learned pattern for {vuln_type}",
-            cwe_id="",
-            confidence=round(validation["precision"] * 0.5, 4),
-            source="learned",
-        )
-
-        return {
-            "pattern_id": sig_id,
-            "regex": regex,
-            "validation": validation,
-        }
-
-    # ---- Evaluation ----
+    # ---- Pattern evaluation ----
 
     def evaluate_pattern(self, pattern_id: str) -> dict:
         """Return effectiveness stats for a single pattern."""

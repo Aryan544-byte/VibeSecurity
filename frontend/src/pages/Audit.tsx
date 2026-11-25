@@ -27,6 +27,7 @@ import { EXAMPLE_REPORT } from "@/lib/exampleReport";
 import { CODE_SAMPLES } from "@/lib/codeSamples";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { OwnershipPanel } from "@/components/OwnershipPanel";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { AdBanner } from "@/components/AdBanner";
@@ -117,7 +118,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(255,71,87,0.2)",
     borderColor: "border-red-500/40",
     welcome:
-      "🔑 **API Key & Configuration Leak Scanner**\n\nProvide your website URL and we'll deep-scan all JavaScript bundles for accidentally exposed API keys — OpenAI, Stripe, AWS, Firebase, Google Maps, Twilio, and 50+ more services.\n\n_This tab runs the full URL scan, so the report covers all checks._",
+      "🔑 **API Key & Configuration Leak Scanner**\n\nProvide your website URL and we'll deep-scan all JavaScript bundles for accidentally exposed API keys — OpenAI, Stripe, AWS, Firebase, Google Maps, Twilio, and 50+ more services.\n\n_This tab runs the URL scan. These checks need a site you have verified as yours._",
     placeholder: "Enter your app URL to scan for API key leaks...",
     steps: [
       { label: "Fetching JS bundles...", status: "pending" },
@@ -136,7 +137,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(245,158,11,0.2)",
     borderColor: "border-amber-500/40",
     welcome:
-      "🗄️ **Database Security Scanner**\n\nEnter your app URL to probe database-related vulnerabilities — misconfigured Supabase connections, exposed Firebase rules, SQL injection vectors, and unsecured MongoDB endpoints.\n\n_This tab runs the full URL scan, so the report covers all checks._",
+      "🗄️ **Database Security Scanner**\n\nEnter your app URL to probe database-related vulnerabilities — misconfigured Supabase connections, exposed Firebase rules, SQL injection vectors, and unsecured MongoDB endpoints.\n\n_This tab runs the URL scan. These checks need a site you have verified as yours._",
     placeholder: "Enter app URL to scan database security...",
     steps: [
       { label: "Connecting to target...", status: "pending" },
@@ -156,7 +157,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(139,92,246,0.2)",
     borderColor: "border-violet-500/40",
     welcome:
-      "🔒 **Row Level Security Check**\n\nProvide the URL of your app. If its bundle contains a Supabase URL and anon key, we test which tables an anonymous visitor can read.\n\n_This tab runs the full URL scan, so the report covers all checks._",
+      "🔒 **Row Level Security Check**\n\nProvide the URL of your app. If its bundle contains a Supabase URL and anon key, we test which tables an anonymous visitor can read.\n\n_This tab runs the URL scan. These checks need a site you have verified as yours._",
     placeholder: "Enter your app URL to test its Supabase RLS...",
     steps: [
       { label: "Connecting to Supabase...", status: "pending" },
@@ -176,7 +177,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(244,63,94,0.2)",
     borderColor: "border-rose-500/40",
     welcome:
-      "📦 **Dependency & CVE Scanner**\n\nProvide your app URL and we'll detect outdated packages with known CVEs, vulnerable JS libraries loaded in the browser, and insecure third-party scripts from your bundle.\n\n_This tab runs the full URL scan, so the report covers all checks._",
+      "📦 **Dependency & CVE Scanner**\n\nProvide your app URL and we'll detect outdated packages with known CVEs, vulnerable JS libraries loaded in the browser, and insecure third-party scripts from your bundle.\n\n_This tab runs the URL scan. These checks need a site you have verified as yours._",
     placeholder: "Enter your app URL to audit dependencies & CVEs...",
     steps: [
       { label: "Scanning JS bundles...", status: "pending" },
@@ -825,6 +826,8 @@ function ResultsView({ result, isPro, onRestart }: ResultsViewProps) {
     { id: "low", label: "Low" },
   ];
 
+  const passiveSite = result.scan_mode === "passive" ? result.url : undefined;
+
   const currentFiltered = useMemo(() => {
     if (activeFilter === "all") return result.findings;
     return result.findings.filter((f) => f.severity === activeFilter);
@@ -874,6 +877,8 @@ function ResultsView({ result, isPro, onRestart }: ResultsViewProps) {
       </div>
 
       {/* Filters & Actions */}
+      {passiveSite && <OwnershipPanel url={passiveSite} />}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {filters.map((f) => (
