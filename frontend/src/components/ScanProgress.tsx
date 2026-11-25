@@ -14,7 +14,6 @@ export interface ScanStep {
 interface ScanProgressProps {
   steps: ScanStep[];
   percent: number;
-  etaSeconds?: number;
 }
 
 const stepToActivityType: Record<string, ActivityType> = {
@@ -49,62 +48,7 @@ const stepDescriptions: Record<string, string> = {
   "Generating CI/CD GitHub Actions & GitLab workflow...": "Synthesizing automated GitHub Actions / GitLab CI pipeline plugin",
 };
 
-const stepDetails: Record<string, { input: string | Record<string, string>; output: string | Record<string, string> }> = {
-  "Connecting to target...": {
-    input: { protocol: "HTTPS/2", cipher: "TLS_AES_256_GCM_SHA384" },
-    output: { status: "200 OK", latency: "38ms" },
-  },
-  "Downloading JS bundles...": {
-    input: "GET /assets/*.js",
-    output: "Discovered client scripts & sourcemap bundles",
-  },
-  "Scanning for exposed API keys...": {
-    input: "Scanning entropy & regex patterns for leaked secrets",
-    output: "Pattern matching completed",
-  },
-  "Auditing security headers...": {
-    input: "HEAD / HTTP/2",
-    output: "Checked 12 baseline security headers",
-  },
-  "Probing rate limits...": {
-    input: "Simulated rapid request burst (10 req/s)",
-    output: "HTTP 429 backoff evaluated",
-  },
-  "Running OWASP checks...": {
-    input: "OWASP Top 10 automated test heuristics",
-    output: "Security assessment synthesized",
-  },
-  "Running AI analysis...": {
-    input: "AI security model synthesizing findings and remediation diffs",
-    output: "Security audit report ready",
-  },
-  "Connecting to GitHub repository...": {
-    input: "GET /repos/{owner}/{repo}",
-    output: "Repository validated (public access)",
-  },
-  "Fetching repository tree & file contents...": {
-    input: "git ls-tree -r HEAD",
-    output: "Discovered 42 source files",
-  },
-  "Scanning code files against 30+ CWE rules...": {
-    input: "AST static analysis on JS, TS, Python",
-    output: "30 CWE rules evaluated",
-  },
-  "Checking package dependencies & CVEs...": {
-    input: "package.json / requirements.txt",
-    output: "Checked against CVE advisory database",
-  },
-  "Scanning for hardcoded secrets & tokens...": {
-    input: "Regex & Shannon entropy heuristic",
-    output: "Secret scan completed",
-  },
-  "Generating CI/CD GitHub Actions & GitLab workflow...": {
-    input: "Generate .github/workflows/vibeguard.yml",
-    output: "CI/CD integration plugin ready",
-  },
-};
-
-export function ScanProgress({ steps, percent, etaSeconds }: ScanProgressProps) {
+export function ScanProgress({ steps, percent }: ScanProgressProps) {
   const size = 190;
   const stroke = 12;
   const r = (size - stroke) / 2;
@@ -123,7 +67,6 @@ export function ScanProgress({ steps, percent, etaSeconds }: ScanProgressProps) 
         title: s.label,
         status,
         description: stepDescriptions[s.label] || `Executing ${s.label.replace(/\.+$/, "")}...`,
-        details: stepDetails[s.label],
       };
     });
   }, [steps]);
@@ -184,11 +127,6 @@ export function ScanProgress({ steps, percent, etaSeconds }: ScanProgressProps) 
         />
       </div>
 
-      {etaSeconds !== undefined && (
-        <p className="text-xs text-neutral-400 font-mono tracking-tight animate-pulse">
-          ~{etaSeconds}s remaining
-        </p>
-      )}
     </div>
   );
 }

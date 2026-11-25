@@ -28,6 +28,9 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         r'supabase\.auth\.getSession',
         r'req\.headers\[.authorization.\]',
         r'Authorization',
+        # FastAPI dependencies such as Depends(require_user)
+        r'Depends\(\s*require_\w+',
+        r'\brequire_(user|admin|auth)\b',
     ]
 
     has_auth = any(
@@ -36,16 +39,21 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
     )
 
     has_handler = bool(re.search(
-        r'(export\s+default\s+(?:async\s+)?function|'
+        r'(export\s+default\s+(?:async\s+)?function\s*\w*\s*\(\s*(?:req|request)\b|'
         r'app\.(get|post|put|delete|patch)|'
         r'router\.(get|post|put|delete)|'
         r'@app\.route|'
-        r'async def \w+.*request)',
+        r'async def (?!_)\w+\(\s*request\b)',
         code,
         re.IGNORECASE
     ))
 
-    if has_handler and not has_auth:
+    # An app that only serves its root or health check has nothing to protect
+    route_paths = re.findall(
+        r'\.(?:get|post|put|delete|patch|api_route)\(\s*["\']([^"\']*)["\']', code)
+    only_public_probes = bool(route_paths) and set(route_paths) <= {"/", "/health", "/healthz"}
+
+    if has_handler and not has_auth and not only_public_probes:
         findings.append({
             "id": "api_no_auth",
             "name": "API Route Has No Authentication Check",

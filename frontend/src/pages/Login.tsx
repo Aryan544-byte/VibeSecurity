@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Mail, Lock, Github, Sparkles } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -29,19 +29,19 @@ export default function Login() {
   const planLabel =
     plan === "enterprise" ? "Enterprise" : plan === "pro" ? "Pro" : null;
 
-  const afterAuth = () => {
+  const afterAuth = useCallback(() => {
     if (plan === "pro" || plan === "enterprise") {
       navigate(`/checkout?plan=${plan}&period=${period}`);
     } else {
       navigate("/dashboard");
     }
-  };
+  }, [plan, period, navigate]);
 
   useEffect(() => {
     if (user && !authLoading) {
       afterAuth();
     }
-  }, [user, authLoading, plan, period, navigate]);
+  }, [user, authLoading, afterAuth]);
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();

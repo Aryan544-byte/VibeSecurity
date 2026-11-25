@@ -86,6 +86,15 @@ Scans do **not** train the models. Training happens only through reviewed feedba
 - **Scanner:** private and internal addresses are refused. For local testing only, set
   `ALLOW_PRIVATE_SCAN_TARGETS=1`.
 
+## Live Dashboard Alerts
+
+CI can report each result to your own dashboard. Only you receive it, and browsers cannot send alerts.
+
+1. Run `frontend/supabase_migrations/20261126_private_alert_channel.sql` in Supabase.
+2. On the backend set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALERT_USER_ID` and `ALERT_INGEST_TOKEN`.
+3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
+   `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
+
 ## Monetization
 
 | Tier | Price | Features |
@@ -123,6 +132,3 @@ jobs:
           fail-on: 'high'
 ```
 Any PR containing insecure AI code will be blocked with a red ❌ failure on GitHub!
-
----
-*VibeSecurity Shield: Active & connected to real-time defense interception dashboard.*

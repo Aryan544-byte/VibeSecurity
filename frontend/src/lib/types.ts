@@ -31,6 +31,11 @@ export interface ScanResult {
   scan_duration_seconds: number;
   js_bundles_scanned?: number;
   endpoints_discovered?: number;
+  // Repository scans only
+  files_scanned?: number;
+  files_skipped?: number;
+  truncated?: boolean;
+  ci_configured?: boolean;
   ai_enhanced?: boolean;
   ai_enhanced_count?: number;
 }

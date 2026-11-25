@@ -2,21 +2,12 @@ import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import { supabase } from "@/lib/supabase";
+import { subscribeToIncidents, type Incident } from "@/lib/incidents";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ShieldAlert, ArrowRight } from "lucide-react";
 
-interface InterceptionItem {
-  id: string;
-  type: "safe" | "malicious";
-  threat: string;
-  repo: string;
-  branch: string;
-  committer: string;
-  time: string;
-  cwe?: string;
-}
+type InterceptionItem = Incident;
 
 interface PushNotificationState {
   id: string;
@@ -57,13 +48,7 @@ export function GlobalPushAlert() {
   useEffect(() => {
     let dismissTimer: NodeJS.Timeout | null = null;
 
-    const channel = supabase
-      .channel("vibeguard_global_interceptions", {
-        config: { broadcast: { self: false } },
-      })
-      .on("broadcast", { event: "live_incident" }, (eventPayload) => {
-        const item = eventPayload.payload as InterceptionItem;
-        if (!item || !item.id) return;
+    const unsubscribe = subscribeToIncidents((item) => {
 
         // Persist to localStorage stream so Dashboard immediately reflects it
         try {
@@ -86,7 +71,7 @@ export function GlobalPushAlert() {
         // Handle Alert UI & Sound on all other pages
         if (item.type === "malicious") {
           playCyberAlertSound();
-          toast.error(`🚨 [REALTIME ALERT] Intrusion intercepted on ${item.repo}!`, {
+          toast.error(`🚨 Intrusion intercepted on ${item.repo}!`, {
             duration: 8000,
             description: item.threat,
           });
@@ -99,11 +84,11 @@ export function GlobalPushAlert() {
             branch: item.branch,
             title: "🚨 Remote Push Aborted — Intrusion Intercepted in Realtime!",
             threat: item.threat,
-            description: `[Cross-Device Realtime] Malicious push attempted on ${item.repo} by ${item.committer}. VibeGuard Shield rejected it!`,
+            description: `Malicious push attempted on ${item.repo} by ${item.committer}. VibeGuard Shield rejected it!`,
           });
         } else {
-          toast.success(`✅ [REALTIME SYNC] Clean push verified on ${item.repo}!`, {
-            description: `${item.committer} pushed to ${item.branch}. Passed 30+ AST heuristics.`,
+          toast.success(`✅ Clean push verified on ${item.repo}!`, {
+            description: `${item.committer} pushed to ${item.branch}.`,
           });
 
           setPushNotification({
@@ -113,7 +98,7 @@ export function GlobalPushAlert() {
             repo: item.repo,
             branch: item.branch,
             title: "✅ Clean Push Verified in Realtime",
-            description: `[Cross-Device Realtime] ${item.committer} pushed to ${item.repo} (${item.branch}). Passed 30+ AST heuristics.`,
+            description: `${item.committer} pushed to ${item.repo} (${item.branch}).`,
           });
         }
 
@@ -121,12 +106,11 @@ export function GlobalPushAlert() {
         dismissTimer = setTimeout(() => {
           setPushNotification(null);
         }, 10000);
-      })
-      .subscribe();
+    });
 
     return () => {
       if (dismissTimer) clearTimeout(dismissTimer);
-      supabase.removeChannel(channel);
+      unsubscribe();
     };
   }, []);
 

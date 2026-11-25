@@ -3,7 +3,7 @@ import re
 from typing import List, Dict, Any
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 from utils.logger import get_logger
-from utils.net_guard import is_public_url_async
+from utils.egress_proxy import BLOCKED_HEADER, GuardedProxy
 
 logger = get_logger(__name__)
 
@@ -24,10 +24,14 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
     }
 
     try:
-        async with async_playwright() as p:
+        async with GuardedProxy() as proxy, async_playwright() as p:
             browser = await p.chromium.launch(
                 headless=True,
+                proxy={"server": proxy.url, "bypass": "<-loopback>"},
                 args=[
+                    # Keep every connection on the proxy
+                    "--disable-quic",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                     "--no-sandbox",
                     "--disable-setuid-sandbox",
                     "--disable-dev-shm-usage",
@@ -39,15 +43,6 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
                 ignore_https_errors=True,
                 service_workers="block",
             )
-
-            # Block page-initiated requests to private or internal addresses
-            async def guard_route(route):
-                if await is_public_url_async(route.request.url):
-                    await route.continue_()
-                else:
-                    await route.abort()
-
-            await context.route("**/*", guard_route)
 
             page = await context.new_page()
 
@@ -71,9 +66,8 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
                 timeout=30000
             )
 
-            # Redirects bypass the route guard, so check where we landed
-            if not await is_public_url_async(page.url):
-                raise ValueError("Target redirected to a non-public address")
+            if response and response.headers.get(BLOCKED_HEADER):
+                raise ValueError("Target resolves or redirects to a non-public address")
 
             if response:
                 result["response_headers"] = dict(response.headers)
@@ -96,7 +90,7 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
             for js_url in js_urls[:20]:  # Cap at 20 bundles
                 try:
                     js_response = await page.goto(js_url, timeout=10000)
-                    if js_response and js_response.ok and await is_public_url_async(js_response.url):
+                    if js_response and js_response.ok:
                         content = await js_response.text()
                         # Skip tiny files under 1KB — likely not interesting
                         if len(content) > 1000:

@@ -1,5 +1,8 @@
+import httpx
 from fastapi import APIRouter, HTTPException, Request, Depends
+from pydantic import BaseModel, Field
 from api.limiter import rate_limit_scan, rate_limit_email
+from scanner.repo_scanner import RepoScanError, scan_repo
 from api.auth import get_user_plan, require_user
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
 from scanner.url_scanner import run_url_scan
@@ -235,37 +238,21 @@ async def ai_status():
     }
 
 
-@router.api_route("/scan/github-status", methods=["GET", "POST"])
-async def check_github_status(repo: str = ""):
-    """
-    Check if a GitHub repository already has VibeSecurity CI/CD workflows and actions installed.
-    """
-    from pathlib import Path
-    normalized = repo.lower().strip()
-    is_installed = False
-    detected_files = []
+class RepoScanRequest(BaseModel):
+    repo: str = Field(..., max_length=200)
 
-    # Check if this is the active workspace repo or contains vibesecurity / aryan544-byte
-    if any(k in normalized for k in ["vibesecurity", "vibeguard", "aryan544-byte"]):
-        root = Path(__file__).resolve().parent.parent.parent
-        wf = root / ".github" / "workflows" / "security-scan.yml"
-        act = root / "action.yml"
-        cli = root / "backend" / "cli.py"
-        if wf.exists():
-            detected_files.append(".github/workflows/security-scan.yml")
-        if act.exists():
-            detected_files.append("action.yml")
-        if cli.exists():
-            detected_files.append("backend/cli.py")
-        is_installed = len(detected_files) > 0
 
-    return {
-        "repo": repo,
-        "installed": is_installed,
-        "files_detected": detected_files,
-        "rules_active": 30,
-        "protection_status": "Active & Guarded" if is_installed else "Unprotected"
-    }
+@router.post("/scan/repo", dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
+async def scan_repository(request: Request, payload: RepoScanRequest):
+    """Run the code rules over a public GitHub repository."""
+    try:
+        return await scan_repo(payload.repo)
+    except RepoScanError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    except httpx.HTTPError as e:
+        logger.error(f"Repository scan failed: {e}")
+        raise HTTPException(status_code=502, detail="GitHub could not be reached")
+
 
 @router.post("/scan/full", dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def full_scan(request: Request, payload: ScanRequest):
@@ -312,8 +299,6 @@ async def full_scan(request: Request, payload: ScanRequest):
     return url_result
 
 from utils.mailer import send_resend_email
-from pydantic import BaseModel, Field
-
 class AlertEmailPayload(BaseModel):
     threat: str = Field("", max_length=500)
     repo: str = Field("your repository", max_length=200)

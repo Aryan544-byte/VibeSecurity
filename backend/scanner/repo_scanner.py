@@ -1,0 +1,130 @@
+"""Scan a public GitHub repository with the same rules as the code scanner and CLI."""
+import asyncio
+import os
+import re
+import time
+import uuid
+from typing import Any, Dict, List
+from urllib.parse import quote
+
+from scanner.code_analyzer import analyze_api_route
+from scanner.secret_scanner import scan_for_secrets
+from utils.net_guard import GuardedAsyncClient
+
+REPO_PATTERN = re.compile(
+    r"^(?:https?://(?:www\.)?github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$"
+)
+EXTENSIONS = (".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".cjs")
+SKIP_DIRS = {"node_modules", ".git", ".next", "dist", "build", "venv", ".venv", "vendor", "coverage"}
+MAX_FILES = 60
+MAX_FILE_BYTES = 200_000
+WEIGHTS = {"critical": 25, "high": 15, "medium": 8, "low": 3, "info": 1}
+
+
+class RepoScanError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def parse_repo(value: str):
+    match = REPO_PATTERN.match(value.strip())
+    if not match or match.group(2) in (".", ".."):
+        raise RepoScanError("Enter a GitHub repository as owner/name or a github.com URL")
+    return match.group(1), match.group(2)
+
+
+def _finding(raw: Dict[str, Any], path: str) -> Dict[str, Any]:
+    fix = raw.get("fix")
+    return {
+        "id": f"{raw.get('id') or raw.get('pattern_id')}:{path}",
+        "title": f"{raw.get('name', 'Finding')} ({path})",
+        "severity": raw.get("severity", "info"),
+        "category": raw.get("category", "General"),
+        "technical_detail": raw.get("technical", ""),
+        "business_impact": raw.get("business", ""),
+        "location": path,
+        "evidence": raw.get("evidence"),
+        "fix_available": bool(fix),
+        "fix_code": fix,
+    }
+
+
+def analyze_file(path: str, content: str) -> List[Dict[str, Any]]:
+    raw = [f for f in analyze_api_route(content) if f.get("id") != "api_looks_ok"]
+    raw += scan_for_secrets(content, path)
+    return [_finding(f, path) for f in raw]
+
+
+async def scan_repo(value: str) -> Dict[str, Any]:
+    owner, name = parse_repo(value)
+    started = time.monotonic()
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "VibeSecurity"}
+    token = os.getenv("GITHUB_TOKEN")
+
+    async with GuardedAsyncClient(timeout=15.0) as client:
+        api_headers = {**headers, **({"Authorization": f"Bearer {token}"} if token else {})}
+        res = await client.get(
+            f"https://api.github.com/repos/{owner}/{name}/git/trees/HEAD?recursive=1", headers=api_headers
+        )
+        if res.status_code in (404, 409):
+            raise RepoScanError("Repository not found, empty or private", 404)
+        if res.status_code in (403, 429):
+            raise RepoScanError("GitHub rate limit reached, try again later", 503)
+        if res.status_code != 200:
+            raise RepoScanError("GitHub could not be reached", 502)
+
+        tree = res.json()
+        blobs = [e for e in tree.get("tree", []) if e.get("type") == "blob"]
+        code = [
+            e["path"] for e in blobs
+            if e["path"].endswith(EXTENSIONS)
+            and not SKIP_DIRS.intersection(e["path"].split("/")[:-1])
+            and e.get("size", 0) <= MAX_FILE_BYTES
+        ]
+        workflows = [
+            e["path"] for e in blobs
+            if e["path"].startswith(".github/workflows/") and e["path"].endswith((".yml", ".yaml"))
+        ]
+        semaphore = asyncio.Semaphore(8)
+
+        async def fetch(path: str):
+            async with semaphore:
+                url = f"https://raw.githubusercontent.com/{owner}/{name}/HEAD/{quote(path)}"
+                r = await client.get(url, headers={"User-Agent": "VibeSecurity"})
+                return path, r.text if r.status_code == 200 else None
+
+        files = await asyncio.gather(*(fetch(p) for p in code[:MAX_FILES]))
+        workflow_files = await asyncio.gather(*(fetch(p) for p in workflows[:20]))
+
+    findings: List[Dict[str, Any]] = []
+    scanned = 0
+    for path, content in files:
+        if content is not None:
+            scanned += 1
+            findings.extend(analyze_file(path, content))
+    findings.sort(key=lambda f: -WEIGHTS.get(f["severity"], 0))
+
+    score = min(sum(WEIGHTS.get(f["severity"], 0) for f in findings), 100)
+    level = ("critical" if score >= 75 else "high" if score >= 50 else
+             "medium" if score >= 25 else "low" if score else "clean")
+    count = lambda severity: sum(1 for f in findings if f["severity"] == severity)
+
+    return {
+        "scan_id": str(uuid.uuid4()),
+        "url": f"https://github.com/{owner}/{name}",
+        "status": "complete",
+        "risk_score": score,
+        "risk_level": level,
+        "findings": findings,
+        "total_critical": count("critical"),
+        "total_high": count("high"),
+        "total_medium": count("medium"),
+        "total_low": count("low"),
+        "scan_duration_seconds": round(time.monotonic() - started, 2),
+        "files_scanned": scanned,
+        # Say so when the report does not cover the whole repository
+        "files_skipped": max(len(code) - scanned, 0),
+        "truncated": bool(tree.get("truncated")) or len(code) > MAX_FILES,
+        "ci_configured": any(c and "vibesecurity" in c.lower() for _, c in workflow_files),
+    }

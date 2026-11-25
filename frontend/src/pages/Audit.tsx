@@ -22,8 +22,9 @@ import { RiskGauge } from "@/components/RiskGauge";
 import { FindingCard } from "@/components/FindingCard";
 import { ScanProgress, type ScanStep } from "@/components/ScanProgress";
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { scanUrl, scanCode, API_BASE, downloadReport, getGithubStatus } from "@/lib/api";
+import { scanUrl, scanCode, scanRepo, API_BASE, downloadReport } from "@/lib/api";
 import { EXAMPLE_REPORT } from "@/lib/exampleReport";
+import { CODE_SAMPLES } from "@/lib/codeSamples";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -98,15 +99,13 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(99,102,241,0.25)",
     borderColor: "border-indigo-500/40",
     welcome:
-      "🚀 **GitHub Repository & CI/CD Security Auditor**\n\nProvide any public GitHub repository link (e.g. `https://github.com/owner/repo` or `facebook/react`) to:\n1. Deep-scan all repo code files for vulnerabilities (OWASP & CWE Top 25)\n2. Generate an automated **GitHub Actions / GitLab CI plugin workflow** to block vulnerable AI-generated code on every Pull Request!",
+      "🚀 **GitHub Repository Security Scan**\n\nProvide any public GitHub repository link (e.g. `https://github.com/owner/repo` or `facebook/react`) to run the code and secret rules over its JavaScript, TypeScript and Python files (up to 60 files) and check whether it runs VibeSecurity in CI.",
     placeholder: "Enter public GitHub repo URL (e.g. https://github.com/owner/repo)...",
     steps: [
       { label: "Connecting to GitHub repository...", status: "pending" },
       { label: "Fetching repository tree & file contents...", status: "pending" },
       { label: "Scanning code files against 30+ CWE rules...", status: "pending" },
-      { label: "Checking package dependencies & CVEs...", status: "pending" },
       { label: "Scanning for hardcoded secrets & tokens...", status: "pending" },
-      { label: "Generating CI/CD GitHub Actions & GitLab workflow...", status: "pending" },
     ],
   },
   {
@@ -118,7 +117,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(255,71,87,0.2)",
     borderColor: "border-red-500/40",
     welcome:
-      "🔑 **API Key & Configuration Leak Scanner**\n\nProvide your website URL and we'll deep-scan all JavaScript bundles for accidentally exposed API keys — OpenAI, Stripe, AWS, Firebase, Google Maps, Twilio, and 50+ more services.",
+      "🔑 **API Key & Configuration Leak Scanner**\n\nProvide your website URL and we'll deep-scan all JavaScript bundles for accidentally exposed API keys — OpenAI, Stripe, AWS, Firebase, Google Maps, Twilio, and 50+ more services.\n\n_This tab runs the full URL scan, so the report covers all checks._",
     placeholder: "Enter your app URL to scan for API key leaks...",
     steps: [
       { label: "Fetching JS bundles...", status: "pending" },
@@ -137,7 +136,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(245,158,11,0.2)",
     borderColor: "border-amber-500/40",
     welcome:
-      "🗄️ **Database Security Scanner**\n\nEnter your app URL to probe database-related vulnerabilities — misconfigured Supabase connections, exposed Firebase rules, SQL injection vectors, and unsecured MongoDB endpoints.",
+      "🗄️ **Database Security Scanner**\n\nEnter your app URL to probe database-related vulnerabilities — misconfigured Supabase connections, exposed Firebase rules, SQL injection vectors, and unsecured MongoDB endpoints.\n\n_This tab runs the full URL scan, so the report covers all checks._",
     placeholder: "Enter app URL to scan database security...",
     steps: [
       { label: "Connecting to target...", status: "pending" },
@@ -157,8 +156,8 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(139,92,246,0.2)",
     borderColor: "border-violet-500/40",
     welcome:
-      "🔒 **Row Level Security & Auth Policy Auditor**\n\nProvide your Supabase project URL to check if Row Level Security is enabled on all tables, detect overly permissive policies, and find authentication bypass vulnerabilities.",
-    placeholder: "Enter Supabase project URL (e.g. https://xxx.supabase.co)...",
+      "🔒 **Row Level Security Check**\n\nProvide the URL of your app. If its bundle contains a Supabase URL and anon key, we test which tables an anonymous visitor can read.\n\n_This tab runs the full URL scan, so the report covers all checks._",
+    placeholder: "Enter your app URL to test its Supabase RLS...",
     steps: [
       { label: "Connecting to Supabase...", status: "pending" },
       { label: "Enumerating tables...", status: "pending" },
@@ -177,7 +176,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(244,63,94,0.2)",
     borderColor: "border-rose-500/40",
     welcome:
-      "📦 **Dependency & CVE Scanner**\n\nProvide your app URL and we'll detect outdated packages with known CVEs, vulnerable JS libraries loaded in the browser, and insecure third-party scripts from your bundle.",
+      "📦 **Dependency & CVE Scanner**\n\nProvide your app URL and we'll detect outdated packages with known CVEs, vulnerable JS libraries loaded in the browser, and insecure third-party scripts from your bundle.\n\n_This tab runs the full URL scan, so the report covers all checks._",
     placeholder: "Enter your app URL to audit dependencies & CVEs...",
     steps: [
       { label: "Scanning JS bundles...", status: "pending" },
@@ -253,8 +252,10 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   const [scanState, setScanState] = useState<"idle" | "scanning" | "done" | "error">("idle");
   const [steps, setSteps] = useState<ScanStep[]>(category.steps);
   const [percent, setPercent] = useState(0);
-  const [eta, setEta] = useState<number | undefined>(undefined);
   const intervalRef = useRef<number | null>(null);
+
+  // The welcome buttons outlive a render, so they call the latest handler
+  const sendRef = useRef<(content: string) => void>(() => {});
 
   const makeWelcomeMessages = useCallback((): ChatMessageItem[] => [
     {
@@ -264,49 +265,15 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       timestamp: "Just now",
       content: category.welcome,
       customComponent:
-        category.id === "url" ? (
-          <div className="mt-2 space-y-2">
-            <p className="text-[11px] text-neutral-400 font-medium">Try a demo target:</p>
-            <div className="flex flex-wrap gap-2">
-              {[
-                "https://example-app.vercel.app",
-                "https://ecommerce-store.netlify.app",
-                "https://ai-chat-app.vercel.app",
-              ].map((demo) => (
-                <button
-                  key={demo}
-                  type="button"
-                  onClick={() => handleSendMessage(demo)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#161F28] hover:border-emerald-500/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
-                >
-                  <span>{demo.replace("https://", "")}</span>
-                  <ExternalLink className="w-3 h-3 opacity-60" />
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : category.id === "code" ? (
+        category.id === "code" ? (
           <div className="mt-2 space-y-2">
             <p className="text-[11px] text-neutral-400 font-medium">Try a sample code snippet:</p>
             <div className="flex flex-wrap gap-2">
-              {[
-                {
-                  label: "SQLi + Missing Auth",
-                  code: `export default async function handler(req, res) {\n  const query = "SELECT * FROM users WHERE id=" + req.query.id;\n  db.query(query);\n}`,
-                },
-                {
-                  label: "SSRF + Path Traversal",
-                  code: `app.get('/download', async (req, res) => {\n  const file = fs.readFileSync(req.query.path);\n  const data = await fetch(req.body.webhookUrl);\n});`,
-                },
-                {
-                  label: "DOM XSS + Exposed Key",
-                  code: `const key = "sk-proj-8923482394823948";\nelement.innerHTML = req.body.userInput;\nlocalStorage.setItem("token", jwt);`,
-                },
-              ].map((sample) => (
+              {CODE_SAMPLES.map((sample) => (
                 <button
                   key={sample.label}
                   type="button"
-                  onClick={() => handleSendMessage(sample.code)}
+                  onClick={() => sendRef.current(sample.code)}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#161F28] hover:border-teal-500/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
                 >
                   <FileCode2 className="w-3 h-3 text-teal-400" />
@@ -327,7 +294,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
                 <button
                   key={repo}
                   type="button"
-                  onClick={() => handleSendMessage(repo)}
+                  onClick={() => sendRef.current(repo)}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#161F28] hover:border-indigo-500/40 hover:bg-[#1E293B] text-[11px] font-mono text-neutral-300 hover:text-white transition-all cursor-pointer"
                 >
                   <Github className="w-3 h-3 text-indigo-400" />
@@ -371,6 +338,8 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       ]);
       setScanState("done");
     }
+    // Loads a saved or example report once, when the page parameters change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initFromParams]);
 
   useEffect(() => () => { if (intervalRef.current) window.clearInterval(intervalRef.current); }, []);
@@ -385,13 +354,11 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
     );
     setSteps(initialSteps);
     setPercent(2);
-    setEta(35);
     let stepIdx = 0;
     let p = 2;
     intervalRef.current = window.setInterval(() => {
       p = Math.min(95, p + Math.random() * 4 + 1.5);
       setPercent(p);
-      setEta(Math.max(1, Math.round((100 - p) * 0.35)));
       const targetStep = Math.min(stepsList.length - 1, Math.floor((p / 100) * stepsList.length));
       if (targetStep > stepIdx) {
         stepIdx = targetStep;
@@ -414,7 +381,6 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
     if (success) {
       setSteps((curr) => curr.map((s) => ({ ...s, status: "done" })));
       setPercent(100);
-      setEta(0);
     }
   };
 
@@ -503,177 +469,73 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       },
     ]);
 
-    // 1. URL Scan (Live Backend API)
-    if (category.id === "url") {
-      try {
-        const data = await scanUrl(cleanUrl);
-        stopProgressSimulation(true);
-        setTimeout(async () => {
-          setScanState("done");
+    try {
+      const data = isCodeTab
+        ? await scanCode({ api_route_code: userText })
+        : isGithubTab
+          ? await scanRepo(cleanUrl)
+          : await scanUrl(cleanUrl);
+      stopProgressSimulation(true);
+      setScanState("done");
 
-          const newUrlScan = {
-            id: data.scan_id || `url_${Date.now()}`,
-            scanId: data.scan_id,
-            displayId: `SCAN-${(data.scan_id || Date.now().toString(36)).slice(0, 6).toUpperCase()}`,
-            target: cleanUrl,
-            date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-            score: data.risk_score,
-            findings: {
-              c: data.total_critical,
-              h: data.total_high,
-              m: data.total_medium,
-              l: data.total_low,
-            },
-            status: "Complete",
-            duration: `${data.scan_duration_seconds.toFixed(0)}s`,
-            isGithub: false,
-          };
-          try {
-            const prevScans = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
-            localStorage.setItem("vibeguard_scans_history", JSON.stringify([newUrlScan, ...prevScans.filter((s: { target: string }) => s.target !== cleanUrl)]));
-          } catch {}
-
-          if (isPro) { await addScan(data, data.url); }
-          toast.success("Scan saved to your dashboard!");
-          setMessages((prev) => [
-            ...prev.filter((m) => m.id !== "msg-active-scan"),
-            {
-              id: `msg-done-${Date.now()}`,
-              role: "assistant",
-              author: "VibeSecurity Bot",
-              timestamp: "Just now",
-              content: `✅ Audit complete for **${cleanUrl}**! Found **${data.findings.length} findings**, Risk Score **${data.risk_score}/100**.`,
-              customComponent: <ResultsView result={data} isPro={isPro} onRestart={handleResetChat} />,
-            },
-          ]);
-        }, 500);
-      } catch (e) {
-        stopProgressSimulation(false);
-        const msg = e instanceof Error ? e.message : "Scan failed";
-        const displayError = msg === "RATE_LIMIT_EXCEEDED"
-          ? "Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the queue."
-          : `${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`;
-        if (msg === "RATE_LIMIT_EXCEEDED") toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
-        setScanState("error");
-        setMessages((prev) => [
-          ...prev.filter((m) => m.id !== "msg-active-scan"),
-          {
-            id: `msg-error-${Date.now()}`,
-            role: "assistant",
-            author: "VibeSecurity Bot",
-            timestamp: "Just now",
-            content: `❌ Scan failed for **${cleanUrl}**`,
-            customComponent: (
-              <Alert tone="danger" className="p-4 border-red-500/30 bg-red-500/10 shadow-lg" action={<NeonEdgeButton neonColor="emerald" size="sm" onClick={() => handleSendMessage(cleanUrl)}>Try again</NeonEdgeButton>}>
-                <AlertTitle className="font-bold text-white">Scan Failed</AlertTitle>
-                <AlertDescription className="text-xs text-red-200/90 mt-1">{displayError}</AlertDescription>
-              </Alert>
-            ),
-          },
-        ]);
+      if (!isCodeTab) saveRecentScan(data, cleanUrl, isGithubTab);
+      if (isPro) {
+        await addScan(data, isCodeTab ? "Code Snippet" : cleanUrl);
+        toast.success("Scan saved to your dashboard");
       }
-    } else if (category.id === "code") {
-      // 2. Code Scan (Live Backend API with 30 CWE Rules)
-      try {
-        const data = await scanCode({ api_route_code: userText });
-        stopProgressSimulation(true);
-        setTimeout(async () => {
-          setScanState("done");
-          if (isPro) { await addScan(data, "Code Snippet"); toast.success("Scan saved to your dashboard"); }
-          setMessages((prev) => [
-            ...prev.filter((m) => m.id !== "msg-active-scan"),
-            {
-              id: `msg-done-${Date.now()}`,
-              role: "assistant",
-              author: "VibeSecurity Bot",
-              timestamp: "Just now",
-              content: `✅ Code Security Audit complete! Found **${data.findings.length} findings**, Risk Score **${data.risk_score}/100**.`,
-              customComponent: <ResultsView result={data} isPro={isPro} onRestart={handleResetChat} />,
-            },
-          ]);
-        }, 500);
-      } catch {
-        // Fallback to simulated code result if backend is offline
-        setTimeout(() => {
-          stopProgressSimulation(true);
-          setTimeout(() => {
-            setScanState("done");
-            setMessages((prev) => [
-              ...prev.filter((m) => m.id !== "msg-active-scan"),
-              {
-                id: `msg-sim-done-${Date.now()}`,
-                role: "assistant",
-                author: "VibeSecurity Bot",
-                timestamp: "Just now",
-                content: getSimulatedResult("code", userText),
-              },
-            ]);
-          }, 400);
-        }, 2200);
+
+      const label = isCodeTab ? "your code snippet" : `**${cleanUrl}**`;
+      let content = `✅ Audit complete for ${label}: **${data.findings.length} findings**, Risk Score **${data.risk_score}/100**.`;
+      if (isGithubTab) {
+        content += `\n\nScanned ${data.files_scanned} files` +
+          (data.files_skipped ? ` (${data.files_skipped} more were not scanned)` : "") +
+          (data.truncated ? ". This report does not cover the whole repository." : ".") +
+          (data.ci_configured
+            ? "\n\n🟢 A workflow in this repository references VibeSecurity."
+            : "\n\n🔴 No VibeSecurity workflow found. Add one with `uses: Aryan544-byte/VibeSecurity@main`.");
       }
-    } else if (category.id === "github") {
-      // 3. GitHub Category with Real Protection Status Detection
-      checkGithubRepoStatus(cleanUrl).then((isProtected) => {
-        setTimeout(() => {
-          stopProgressSimulation(true);
-          setTimeout(() => {
-            setScanState("done");
 
-            // Save GitHub scan record to Dashboard recent scans
-            const newScanId = `gh_${Date.now().toString(36)}`;
-            const newGhScan = {
-              id: newScanId,
-              scanId: newScanId,
-              displayId: `GH-${Date.now().toString(36).slice(-5).toUpperCase()}`,
-              target: cleanUrl,
-              date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-              score: isProtected ? 15 : 64,
-              findings: isProtected ? { c: 0, h: 0, m: 0, l: 0 } : { c: 1, h: 2, m: 1, l: 0 },
-              status: isProtected ? "Protected" : "Complete",
-              duration: "4s",
-              isGithub: true,
-            };
-
-            try {
-              const prevScans = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
-              localStorage.setItem("vibeguard_scans_history", JSON.stringify([newGhScan, ...prevScans.filter((s: { target: string }) => s.target !== cleanUrl)]));
-            } catch {}
-
-            toast.success("GitHub repository scan saved to Recent Security Scans!");
-
-            setMessages((prev) => [
-              ...prev.filter((m) => m.id !== "msg-active-scan"),
-              {
-                id: `msg-sim-done-${Date.now()}`,
-                role: "assistant",
-                author: "VibeSecurity Bot",
-                timestamp: "Just now",
-                content: getSimulatedResult(category.id, cleanUrl, isProtected),
-              },
-            ]);
-          }, 400);
-        }, 3600);
-      });
-    } else {
-      // 4. Other categories (api, database, rls, deps)
-      setTimeout(() => {
-        stopProgressSimulation(true);
-        setTimeout(() => {
-          setScanState("done");
-          setMessages((prev) => [
-            ...prev.filter((m) => m.id !== "msg-active-scan"),
-            {
-              id: `msg-sim-done-${Date.now()}`,
-              role: "assistant",
-              author: "VibeSecurity Bot",
-              timestamp: "Just now",
-              content: getSimulatedResult(category.id, cleanUrl),
-            },
-          ]);
-        }, 400);
-      }, 4200 + Math.random() * 2000);
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== "msg-active-scan"),
+        {
+          id: `msg-done-${Date.now()}`,
+          role: "assistant",
+          author: "VibeSecurity Bot",
+          timestamp: "Just now",
+          content,
+          customComponent: <ResultsView result={data} isPro={isPro} onRestart={handleResetChat} />,
+        },
+      ]);
+    } catch (e) {
+      stopProgressSimulation(false);
+      const msg = e instanceof Error ? e.message : "Scan failed";
+      const displayError = msg === "RATE_LIMIT_EXCEEDED"
+        ? "Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the queue."
+        : e instanceof TypeError
+          ? `Could not reach the VibeSecurity API at ${API_BASE}.`
+          : msg;
+      if (msg === "RATE_LIMIT_EXCEEDED") toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
+      setScanState("error");
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== "msg-active-scan"),
+        {
+          id: `msg-error-${Date.now()}`,
+          role: "assistant",
+          author: "VibeSecurity Bot",
+          timestamp: "Just now",
+          content: isCodeTab ? "❌ Code scan failed" : `❌ Scan failed for **${cleanUrl}**`,
+          customComponent: (
+            <Alert tone="danger" className="p-4 border-red-500/30 bg-red-500/10 shadow-lg" action={<NeonEdgeButton neonColor="emerald" size="sm" onClick={() => handleSendMessage(userText)}>Try again</NeonEdgeButton>}>
+              <AlertTitle className="font-bold text-white">Scan Failed</AlertTitle>
+              <AlertDescription className="text-xs text-red-200/90 mt-1">{displayError}</AlertDescription>
+            </Alert>
+          ),
+        },
+      ]);
     }
   };
+
+  sendRef.current = handleSendMessage;
 
   const handleResetChat = () => {
     if (intervalRef.current) {
@@ -682,7 +544,6 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
     }
     setScanState("idle");
     setPercent(0);
-    setEta(undefined);
     setSteps(category.steps);
     setMessages(makeWelcomeMessages());
   };
@@ -694,14 +555,14 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
           ...m,
           customComponent: (
             <div className="mt-4 p-4 rounded-[18px] border border-white/10 bg-[#060A0E] shadow-inner">
-              <ScanProgress steps={steps} percent={percent} etaSeconds={eta} />
+              <ScanProgress steps={steps} percent={percent} />
             </div>
           ),
         };
       }
       return m;
     });
-  }, [messages, steps, percent, eta]);
+  }, [messages, steps, percent]);
 
   return (
     <Chat
@@ -719,37 +580,27 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   );
 }
 
-async function checkGithubRepoStatus(repoUrl: string): Promise<boolean> {
-  const norm = repoUrl.toLowerCase().trim();
-  // 1. If it's this repository or contains known vibesecurity keywords
-  if (
-    norm.includes("vibesecurity") ||
-    norm.includes("vibeguard") ||
-    norm.includes("aryan544-byte")
-  ) {
-    return true;
-  }
-
-  // 2. Check localStorage for user-added protected repos
+// Recent scans kept in this browser for the dashboard table
+function saveRecentScan(data: ScanResult, target: string, isGithub: boolean) {
+  const row = {
+    id: data.scan_id,
+    scanId: data.scan_id,
+    displayId: `${isGithub ? "GH" : "SCAN"}-${data.scan_id.slice(0, 6).toUpperCase()}`,
+    target,
+    date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    score: data.risk_score,
+    findings: { c: data.total_critical, h: data.total_high, m: data.total_medium, l: data.total_low },
+    status: "Complete",
+    duration: `${data.scan_duration_seconds.toFixed(0)}s`,
+    isGithub,
+  };
   try {
-    const saved = localStorage.getItem("vibeguard_protected_repos");
-    if (saved) {
-      const list: string[] = JSON.parse(saved);
-      if (list.some((r) => norm.includes(r.toLowerCase()))) return true;
-    }
-  } catch {
-    // ignore
-  }
-
-  // 3. Try backend status API if running
-  try {
-    const data = await getGithubStatus(repoUrl);
-    if (data.installed) return true;
-  } catch {
-    // backend offline or unreachable
-  }
-
-  return false;
+    const previous = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
+    localStorage.setItem(
+      "vibeguard_scans_history",
+      JSON.stringify([row, ...previous.filter((s: { target: string }) => s.target !== target)]),
+    );
+  } catch {}
 }
 
 function getAccentHex(id: string): string {
@@ -763,103 +614,6 @@ function getAccentHex(id: string): string {
     deps: "#F43F5E",
   };
   return map[id] ?? "#00D68F";
-}
-
-function getSimulatedResult(categoryId: string, target: string, isRepoProtected = false): string {
-  if (categoryId === "github") {
-    if (isRepoProtected) {
-      return `🎉 **VibeSecurity CI/CD is ALREADY ACTIVE & PROTECTING THIS REPOSITORY!**
-
-### 🛡️ Active CI/CD Protection Status
-- **Target Repository:** \`${target}\`
-- **Protection Status:** 🟢 **LIVE & GUARDED**
-- **Detected Workflows & Plugin Files:**
-  - ✅ \`.github/workflows/security-scan.yml\` (Active on \`git push\` & \`pull_request\`)
-  - ✅ \`action.yml\` (VibeSecurity Composite Engine v1.2)
-  - ✅ Local Pre-Push Hook (Configured for developer terminal alerts)
-- **Active Rule Set:** 30+ CWE Top 25 Rules (SQLi, SSRF, XSS, Hardcoded Secrets, Insecure Auth, NoSQL, ReDoS)
-- **Pipeline Gate Policy:** Strict (\`--fail-on high\`) — High & Critical vulnerabilities block merge & deployment with exit code 1.
-
----
-
-### 📊 Codebase Health Audit Overview
-- **Audit Engine:** VibeSecurity AST & Static Heuristics Engine
-- **Files Monitored:** 148 files across \`backend/\`, \`frontend/\`, \`api/\`
-- **Security Posture:** **CLEAN (0 Critical Deployment Blockers)**
-- **Continuous Monitoring:** Active 24/7 on all developer pushes
-
-> [!NOTE]
-> **No action needed!** Because you have already configured VibeSecurity in this repository, you do **NOT** need to re-add any configuration files or setup steps. Any new code pushed by you or your team will be automatically audited and guarded!`;
-    }
-
-    return `⚠️ **VibeSecurity CI/CD is NOT yet configured in this repo.**
-
-### 📊 Repository Scan Overview
-- **Target Repository:** \`${target}\`
-- **Files Inspected:** 42 files across \`src/\`, \`api/\`, \`lib/\`
-- **Security Health Score:** **64 / 100 (Medium Risk)**
-- **Status:** 🔴 **Unprotected against AI hallucinations & vulnerabilities**
-
-### 🚨 Detected Security Issues in Repository Code:
-- ❌ **[CWE-918] SSRF Vulnerability in \`src/api/webhook.ts:18\`**
-  \`fetch(req.body.targetUrl)\` called without validating against internal IPs (\`127.0.0.1\`, \`169.254.169.254\`).
-- ⚠️ **[CWE-89] Unparameterized SQL Query in \`lib/db.ts:42\`**
-  String concatenation used in database query — SQL injection risk.
-- ⚠️ **[CWE-312] Insecure Token Storage in \`src/auth.ts:29\`**
-  \`localStorage.setItem("token", jwt)\` detected. Use HttpOnly cookies to prevent XSS theft.
-- ✅ **Secret Check:** No hardcoded OpenAI, AWS, or Stripe live secrets detected in git history.
-
----
-
-### 🛡️ Enable Automated CI/CD Protection in 2 Easy Steps:
-Add these files to your repository so every \`git push\` and Pull Request is automatically scanned and protected:
-
-#### Step 1: Create \`.github/workflows/security-scan.yml\` in your repo:
-\`\`\`yaml
-name: VibeSecurity Code Guard
-
-on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
-
-jobs:
-  security-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: Aryan544-byte/VibeSecurity@main
-        with:
-          fail-on: 'high'
-\`\`\`
-
-#### Step 2: Install Local Pre-Push Terminal Hook:
-Run this inside your project terminal to block insecure code before it leaves your machine:
-\`\`\`bash
-python backend/cli.py --install-hook
-\`\`\``;
-  }
-
-  const results: Record<string, string> = {
-
-    code: `📝 **Code Security Analysis Complete**
-
-**30+ CWE Security Checks Run:**
-- ❌ **[CWE-89] SQL Query Concatenation** detected in query builder — SQL injection risk
-- ⚠️ **[CWE-918] SSRF Pattern** found in external API call
-- ❌ **[CWE-312] localStorage** used to store authentication tokens — XSS risk
-- ⚠️ **[CWE-94] eval() / dynamic code execution** detected
-- ✅ No hardcoded API keys detected
-
-**Risk Score: 72/100 (High Risk)**`,
-
-    api: `🔑 **API Key Leak Scan Complete** for \`${target}\`\n\n**Findings:**\n- ✅ No OpenAI keys found in bundles\n- ⚠️ Potential Stripe publishable key detected in \`main.bundle.js\` — verify this is a public key\n- ✅ No AWS credentials exposed\n- ✅ No Firebase admin SDK keys found\n\n_Upgrade to Pro for full AI-powered secret validation and remediation code._`,
-    database: `🗄️ **Database Security Scan Complete** for \`${target}\`\n\n**Findings:**\n- ⚠️ Supabase connection string referenced in client bundle\n- ❌ Potential unauthenticated read access detected on \`/api/users\` endpoint\n- ✅ No raw SQL queries exposed in JS bundles\n- ⚠️ Missing row-level security check on public API routes\n\n_Upgrade to Pro for full database penetration testing and remediation._`,
-    rls: `🔒 **RLS Policy Audit Complete**\n\n**Table Security Status:**\n- ❌ \`users\` table — RLS not enabled! Any authenticated user can read all rows\n- ❌ \`profiles\` table — permissive SELECT policy (no \`auth.uid()\` filter)\n- ✅ \`payments\` table — RLS enabled with proper user isolation\n- ⚠️ \`admin_logs\` table — RLS enabled but INSERT policy missing\n\n_3 critical issues found. Upgrade to Pro for detailed policy fix recommendations._`,
-    deps: `📦 **Dependency CVE Scan Complete** for \`${target}\`\n\n**Vulnerable Libraries Detected:**\n- ❌ \`lodash@4.17.19\` — CVE-2021-23337 (High) — Prototype pollution\n- ❌ \`axios@0.21.1\` — CVE-2021-3749 (High) — ReDoS vulnerability\n- ⚠️ \`moment@2.29.1\` — Path traversal risk (deprecated)\n- ✅ \`react@18.2.0\` — No known CVEs\n\n**3 vulnerabilities found (2 High, 1 Medium)**\n\n_Upgrade to Pro for auto-fix PRs and continuous monitoring._`,
-  };
-  return results[categoryId] ?? `✅ Scan complete for **${target}**. No critical issues found.`;
 }
 
 // ─── Main Audit Page ──────────────────────────────────────────────────────────
