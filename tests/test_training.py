@@ -69,6 +69,13 @@ def test_unpacking_stops_before_the_drive_is_full(tmp_path, monkeypatch):
     assert not (tmp_path / "f.tmp").exists()
 
 
+def test_one_project_cannot_dominate_the_score():
+    rows = [{"repo": "big", "code": f"x{i}"} for i in range(50)] + [{"repo": "small", "code": "y"}]
+    kept = prepare_data.cap_per_project(rows, 10)
+    assert sum(r["repo"] == "big" for r in kept) == 10 and sum(r["repo"] == "small" for r in kept) == 1
+    assert kept == prepare_data.cap_per_project(list(reversed(rows)), 10)
+
+
 def test_a_project_stays_in_one_split():
     assert len({prepare_data.split_for("https://example.test/repo") for _ in range(5)}) == 1
 

@@ -25,6 +25,7 @@ MD5 = "4586a358977acfa4c60b1a2cdd096221"
 ARCHIVE = "CVEfixes_v1.0.8.zip"
 LANGUAGES = {"python", "javascript", "typescript"}
 MIN_CHARS, MAX_CHARS = 40, 20_000
+PER_PROJECT = 200  # most samples one project may add to validation or test
 MIN_FREE = 3 * 10 ** 9  # stop before the drive is full
 
 # table -> columns kept (everything else, including whole-file diffs, is dropped)
@@ -174,6 +175,17 @@ def split_for(repo: str) -> str:
     return "test" if bucket == 0 else "val" if bucket == 1 else "train"
 
 
+def cap_per_project(rows: list, limit: int) -> list:
+    """Stop one huge project from deciding a score. The same input gives the same choice."""
+    by_repo: dict = {}
+    for row in rows:
+        by_repo.setdefault(row["repo"], []).append(row)
+    kept = []
+    for repo in sorted(by_repo):
+        kept.extend(sorted(by_repo[repo], key=lambda r: _fingerprint(r["code"]))[:limit])
+    return kept
+
+
 def build_samples(db_path: Path, out_dir: Path) -> dict:
     """
     Label 1: a function as it was before a security fix. Label 0: after the fix.
@@ -201,17 +213,19 @@ def build_samples(db_path: Path, out_dir: Path) -> dict:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     stats = {name: {"vulnerable": 0, "clean": 0} for name in ("train", "val", "test")}
-    files = {name: open(out_dir / f"{name}.jsonl.tmp", "w", encoding="utf-8") for name in stats}
+    splits: dict = {name: [] for name in stats}
     for key in sorted(samples):  # fixed order, so a resumed run sees the same data
-        if key in conflicting:
-            continue
-        sample = samples[key]
-        split = split_for(sample["repo"])
-        files[split].write(json.dumps(sample) + "\n")
-        stats[split]["vulnerable" if sample["label"] else "clean"] += 1
-    for name, fh in files.items():
-        fh.close()
-        Path(fh.name).replace(out_dir / f"{name}.jsonl")
+        if key not in conflicting:
+            splits[split_for(samples[key]["repo"])].append(samples[key])
+    for name, rows in splits.items():
+        if name != "train":
+            rows = cap_per_project(rows, PER_PROJECT)
+        tmp = out_dir / f"{name}.jsonl.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            for sample in rows:
+                fh.write(json.dumps(sample) + "\n")
+                stats[name]["vulnerable" if sample["label"] else "clean"] += 1
+        tmp.replace(out_dir / f"{name}.jsonl")
     return stats
 
 
