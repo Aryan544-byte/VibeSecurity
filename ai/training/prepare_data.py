@@ -18,7 +18,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from common import DATA, log, write_json
+from common import DATA, keep_awake, log, write_json
 
 URL = "https://zenodo.org/records/13118970/files/CVEfixes_v1.0.8.zip?download=1"
 MD5 = "4586a358977acfa4c60b1a2cdd096221"
@@ -203,6 +203,7 @@ def build_samples(db_path: Path, out_dir: Path) -> dict:
 
 
 def main() -> None:
+    keep_awake()  # the download and unpacking take hours
     DATA.mkdir(parents=True, exist_ok=True)
     if (DATA / "stats.json").exists():
         log(f"Data already prepared: {(DATA / 'stats.json').read_text()}")
