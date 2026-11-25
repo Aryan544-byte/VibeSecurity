@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request, Depends
 from pydantic import BaseModel, Field
 from api.limiter import rate_limit_scan, rate_limit_email
 from scanner.repo_scanner import RepoScanError, scan_repo
-from scanner.opengrep import analyze_files
+from scanner.opengrep import analyze_files, is_supported_code, superseded
 from api.auth import get_user_plan, require_user
 from api.ownership import audit_active_scan, find_proof
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
@@ -97,6 +97,7 @@ async def scan_code(request: Request, payload: CodeScanRequest):
     import uuid, time
     start_time = time.monotonic()
     all_findings = []
+    analyser_read_code = False
 
     if payload.rls_sql:
         findings = analyze_rls_policies(payload.rls_sql)
@@ -112,11 +113,14 @@ async def scan_code(request: Request, payload: CodeScanRequest):
 
     if payload.api_route_code:
         findings = analyze_api_route(payload.api_route_code)
-        all_findings.extend(findings)
 
         # The language is not known: parse it as TypeScript and as Python
         deep = await asyncio.to_thread(
             analyze_files, {"snippet.ts": payload.api_route_code, "snippet.py": payload.api_route_code})
+        analyser_read_code = deep["status"] == "ok" and is_supported_code(payload.api_route_code)
+        if analyser_read_code:
+            findings = [f for f in findings if not superseded(f)]
+        all_findings.extend(findings)
         all_findings.extend(deep["findings"])
 
     if payload.env_var_names:
@@ -142,7 +146,11 @@ async def scan_code(request: Request, payload: CodeScanRequest):
                 scan_type="code",
             )
             existing_ids = {f.get("id") for f in all_findings}
+            # SQL and rules files are not read by the analyser, so keep everything for them
+            only_code = not (payload.schema_sql or payload.rls_sql or payload.firebase_rules)
             for af in ai_res.get("findings", []):
+                if analyser_read_code and only_code and superseded(af):
+                    continue
                 if af.get("id") not in existing_ids:
                     all_findings.append({
                         "id": af.get("id", "ai_finding"),

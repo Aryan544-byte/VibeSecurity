@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from scanner.code_analyzer import analyze_api_route
 from scanner.dependencies import check_packages, choose_manifests, parse_manifest
-from scanner.opengrep import analyze_files
+from scanner.opengrep import analyze_files, superseded
 from scanner.secret_scanner import scan_for_secrets
 from utils.net_guard import GuardedAsyncClient
 
@@ -126,6 +126,8 @@ async def scan_repo(value: str) -> Dict[str, Any]:
             findings.extend(analyze_file(path, content))
     # Parser-based analysis of the same files, in a thread as it is a subprocess
     deep = await asyncio.to_thread(analyze_files, {p: c for p, c in files if c is not None})
+    analysed = deep.get("analysed", set())
+    findings = [f for f in findings if not (f["location"] in analysed and superseded(f))]
     findings.extend(_finding({**f, "id": f["id"].split(":", 1)[0]}, f["file"]) for f in deep["findings"])
     findings.extend(dependencies["findings"])
     # actively exploited flaws first, then by severity
