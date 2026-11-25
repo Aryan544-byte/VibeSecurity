@@ -1,0 +1,370 @@
+# Our own rules, written for VibeSecurity. Do not copy rules from the Semgrep or
+# Opengrep registries: their licences do not allow use in a hosted service.
+rules:
+  # ------------------------------------------------------------ JavaScript / TypeScript
+  - id: js-sql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL text is built from request data. Use query parameters.
+    metadata: {title: SQL injection, cwe: CWE-89, severity: critical}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: location.search
+          - pattern: location.hash
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($SQL, ...)
+              - pattern: $DB.execute($SQL, ...)
+              - pattern: $DB.raw($SQL, ...)
+              - pattern: $DB.$queryRawUnsafe($SQL, ...)
+              - pattern: $DB.$executeRawUnsafe($SQL, ...)
+          - focus-metavariable: $SQL
+
+  - id: js-sql-concatenation
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL text is built by joining strings. Use query parameters.
+    metadata: {title: SQL built from strings, cwe: CWE-89, severity: high}
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query("..." + $X, ...)
+          - pattern: $DB.execute("..." + $X, ...)
+          - pattern: $DB.raw("..." + $X, ...)
+          - pattern: $DB.query(`...${$X}...`, ...)
+          - pattern: $DB.execute(`...${$X}...`, ...)
+      - metavariable-pattern:
+          metavariable: $X
+          patterns:
+            - pattern-not: '"..."'
+
+  - id: js-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A shell command includes non-fixed text. Use execFile with an argument list.
+    metadata: {title: Command injection, cwe: CWE-78, severity: critical}
+    pattern-either:
+      - pattern: exec("..." + $X, ...)
+      - pattern: execSync("..." + $X, ...)
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+      - pattern: $CP.exec("..." + $X, ...)
+      - pattern: $CP.execSync("..." + $X, ...)
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+
+  - id: js-code-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is executed as code.
+    metadata: {title: Code injection, cwe: CWE-94, severity: critical}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: location.search
+          - pattern: location.hash
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: new Function(..., $CODE)
+          - focus-metavariable: $CODE
+
+  - id: js-dom-xss
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Data from the request or URL is written as HTML. Use textContent or sanitise it.
+    metadata: {title: Cross-site scripting, cwe: CWE-79, severity: high}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: location.search
+          - pattern: location.hash
+    pattern-sanitizers:
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: encodeURIComponent(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $HTML
+              - pattern: $EL.outerHTML = $HTML
+              - pattern: document.write($HTML)
+          - focus-metavariable: $HTML
+
+  - id: js-path-traversal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A file path comes from the request. Keep only the base name and check the folder.
+    metadata: {title: Path traversal, cwe: CWE-22, severity: high}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: location.search
+          - pattern: location.hash
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.readFile($P, ...)
+              - pattern: fs.readFileSync($P, ...)
+              - pattern: fs.writeFile($P, ...)
+              - pattern: fs.writeFileSync($P, ...)
+              - pattern: fs.createReadStream($P, ...)
+              - pattern: $RES.sendFile($P, ...)
+          - focus-metavariable: $P
+
+  - id: js-ssrf
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The server requests an address taken from the request. Allow only known hosts.
+    metadata: {title: Server-side request forgery, cwe: CWE-918, severity: high}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: req.query
+          - pattern: req.body
+          - pattern: req.params
+          - pattern: request.query
+          - pattern: request.body
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: axios.get($URL, ...)
+              - pattern: axios.post($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: js-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The redirect target comes from the request. Check it against a list.
+    metadata: {title: Open redirect, cwe: CWE-601, severity: high}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: location.search
+          - pattern: location.hash
+    pattern-sanitizers:
+      - patterns:
+          - pattern-inside: |
+              $ALLOWED.has($V) ? $V : $FALLBACK
+          - pattern: $V
+    pattern-sinks:
+      - patterns:
+          - pattern: $RES.redirect($URL)
+          - focus-metavariable: $URL
+
+  - id: js-jwt-not-verified
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: jwt.decode does not check the signature. Use jwt.verify.
+    metadata: {title: Token not verified, cwe: CWE-347, severity: high}
+    pattern: jwt.decode(...)
+
+  - id: js-weak-password-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: MD5 and SHA-1 are too fast for passwords. Use bcrypt, scrypt or argon2.
+    metadata: {title: Weak password hash, cwe: CWE-916, severity: high}
+    patterns:
+      - pattern: crypto.createHash($ALG).update($SECRET)
+      - metavariable-regex: {metavariable: $ALG, regex: "(?i)[\"'](md5|sha1)[\"']"}
+      - metavariable-regex: {metavariable: $SECRET, regex: "(?i).*pass.*"}
+
+  - id: js-tls-disabled
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Certificate checking is turned off.
+    metadata: {title: TLS check disabled, cwe: CWE-295, severity: high}
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+
+  # ------------------------------------------------------------ Python
+  - id: py-sql-built-from-strings
+    languages: [python]
+    severity: ERROR
+    message: SQL text is built from variables. Pass values as query parameters.
+    metadata: {title: SQL injection, cwe: CWE-89, severity: critical}
+    pattern-either:
+      - pattern: $DB.execute(f"...{$X}...", ...)
+      - pattern: $DB.execute("..." + $X, ...)
+      - pattern: $DB.execute("..." % $X, ...)
+      - pattern: $DB.execute("...".format(...), ...)
+      - pattern: |
+          $SQL = f"...{$X}..."
+          ...
+          $DB.execute($SQL, ...)
+      - pattern: |
+          $SQL = "..." + $X
+          ...
+          $DB.execute($SQL, ...)
+
+  - id: py-command-injection
+    languages: [python]
+    severity: ERROR
+    message: A shell command includes non-fixed text. Pass an argument list without a shell.
+    metadata: {title: Command injection, cwe: CWE-78, severity: critical}
+    pattern-either:
+      - pattern: os.system("..." + $X)
+      - pattern: os.system(f"...{$X}...")
+      - pattern: os.system("..." % $X)
+      - pattern: os.popen("..." + $X, ...)
+      - pattern: os.popen(f"...{$X}...", ...)
+      - patterns:
+          - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+          - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+
+  - id: py-code-injection
+    languages: [python]
+    severity: ERROR
+    message: Request data is executed as code.
+    metadata: {title: Code injection, cwe: CWE-94, severity: critical}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.json
+          - pattern: request.data
+          - pattern: request.values
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.query_params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE, ...)
+              - pattern: exec($CODE, ...)
+          - focus-metavariable: $CODE
+
+  - id: py-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Loading this format can run code. Use JSON for data you did not create.
+    metadata: {title: Unsafe deserialisation, cwe: CWE-502, severity: critical}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.json
+          - pattern: request.data
+          - pattern: request.values
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.query_params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: pickle.loads($DATA, ...)
+              - pattern: pickle.load($DATA, ...)
+              - pattern: yaml.load($DATA, ...)
+              - pattern: marshal.loads($DATA, ...)
+          - focus-metavariable: $DATA
+
+  - id: py-path-traversal
+    languages: [python]
+    severity: ERROR
+    message: A file path comes from the request.
+    metadata: {title: Path traversal, cwe: CWE-22, severity: high}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.json
+          - pattern: request.data
+          - pattern: request.values
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.query_params
+    pattern-sanitizers:
+      - pattern: os.path.basename(...)
+      - pattern: secure_filename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($P, ...)
+              - pattern: send_file($P, ...)
+          - focus-metavariable: $P
+
+  - id: py-ssrf
+    languages: [python]
+    severity: ERROR
+    message: The server requests an address taken from the request. Allow only known hosts.
+    metadata: {title: Server-side request forgery, cwe: CWE-918, severity: high}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.json
+          - pattern: request.data
+          - pattern: request.values
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.cookies
+          - pattern: request.headers
+          - pattern: request.query_params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.get($URL, ...)
+              - pattern: requests.post($URL, ...)
+              - pattern: httpx.get($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: py-tls-disabled
+    languages: [python]
+    severity: ERROR
+    message: Certificate checking is turned off.
+    metadata: {title: TLS check disabled, cwe: CWE-295, severity: high}
+    pattern-either:
+      - pattern: requests.$F(..., verify=False, ...)
+      - pattern: httpx.$F(..., verify=False, ...)

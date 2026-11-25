@@ -38,6 +38,7 @@ export interface ScanResult {
   files_skipped?: number;
   truncated?: boolean;
   ci_configured?: boolean;
+  deep_analysis?: "ok" | "failed" | "unavailable";
   dependency_check?: "ok" | "partial" | "failed" | "none";
   dependencies_checked?: number;
   dependencies_unchecked?: number;
