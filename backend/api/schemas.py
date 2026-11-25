@@ -23,6 +23,7 @@ class FindingResponse(BaseModel):
     evidence: Optional[str] = None
     fix_available: bool = False
     fix_code: Optional[str] = None
+    verification: str = "suspected"
 
 
 class ScanResponse(BaseModel):

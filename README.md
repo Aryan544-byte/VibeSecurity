@@ -95,6 +95,13 @@ CI can report each result to your own dashboard. Only you receive it, and browse
 3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
    `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
 
+## Evidence Levels
+
+Every finding is labelled. **Proven**: the scanner obtained something it should not have (an exposed
+file, database rows, a redirect to another site); only on verified sites. **Observed**: seen directly
+but not shown to be exploitable (missing header, key in a script). **Suspected**: pattern matches,
+dependency versions and AI suggestions. No scanned code is executed.
+
 ## AI Review
 
 Optional, off by default, signed-in users only, for pasted code and repository scans. Excerpts around

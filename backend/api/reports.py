@@ -18,6 +18,7 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 class ReportFinding(BaseModel):
     title: str = Field("Finding", max_length=500)
     severity: str = Field("info", max_length=20)
+    verification: str = Field("suspected", max_length=20)
     technical_detail: str = Field("", max_length=20_000)
     business_impact: str = Field("", max_length=20_000)
     fix_code: Optional[str] = Field(None, max_length=20_000)
@@ -70,6 +71,7 @@ def build_pdf(report: ReportRequest) -> bytes:
             story += [
                 Paragraph(_text(finding.title), h2_style),
                 Paragraph(f"Severity: {_text(finding.severity.upper())}", normal),
+                Paragraph(f"Evidence level: {_text(finding.verification.capitalize())}", normal),
                 Paragraph(f"<b>Business Impact:</b> {_text(finding.business_impact)}", normal),
                 Paragraph(f"<b>Technical Details:</b> {_text(finding.technical_detail)}", normal),
             ]

@@ -20,6 +20,12 @@ const borderBySeverity: Record<Finding["severity"], string> = {
   info: "border-l-severity-info",
 };
 
+const VERIFICATION = {
+  proven: { style: "border-red-500/50 bg-red-500/15 text-red-300", meaning: "The scanner demonstrated this" },
+  observed: { style: "border-amber-500/40 bg-amber-500/10 text-amber-300", meaning: "Seen directly, not shown to be exploitable" },
+  suspected: { style: "border-border bg-background-secondary/60 text-muted-foreground", meaning: "Not verified: check before acting" },
+};
+
 export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardProps) {
   const [open, setOpen] = useState(false);
   const [showFix, setShowFix] = useState(false);
@@ -39,6 +45,15 @@ export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardPr
         <SeverityBadge severity={finding.severity} pulse={finding.severity === "critical"} />
         <span className="hidden rounded-full border border-border bg-background-secondary/60 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:inline-block">
           {finding.category}
+        </span>
+        <span
+          title={VERIFICATION[finding.verification ?? "suspected"].meaning}
+          className={cn(
+            "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+            VERIFICATION[finding.verification ?? "suspected"].style,
+          )}
+        >
+          {finding.verification ?? "suspected"}
         </span>
         <h3 className="flex-1 truncate font-semibold text-foreground">{finding.title}</h3>
         {finding.fix_available && finding.ai_reasoning && (
