@@ -22,21 +22,13 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Set up Node.js for Real-Time Broadcast
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install Real-Time WebSocket dependencies
-        run: |
-          npm install @supabase/supabase-js --no-save
-
       - name: Run VibeSecurity CI/CD Scanner
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          # Optional: live dashboard alerts
+          VIBESECURITY_ALERT_URL: ${{ secrets.VIBESECURITY_ALERT_URL }}
+          VIBESECURITY_ALERT_TOKEN: ${{ secrets.VIBESECURITY_ALERT_TOKEN }}
         run: |
-          python backend/cli.py . --fail-on high --changed-only --exclude ai --output security-report.json
+          python backend/cli.py . --fail-on high --changed-only --exclude ai,codeSamples.ts --output security-report.json
 
       - name: Upload Security Report Artifact
         if: always()

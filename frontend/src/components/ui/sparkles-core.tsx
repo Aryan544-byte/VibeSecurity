@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useId, useCallback } from "react";
+import React, { useEffect, useRef, useState, useId, useCallback, useMemo } from "react";
 import { motion, type HTMLMotionProps } from "framer-motion";
 import { cn } from "@/lib/utils";
 
@@ -117,7 +117,10 @@ export const SparklesCore: React.FC<SparklesCoreProps> = ({
 
   const resolvedMin = particleSize ?? minSize;
   const resolvedMax = particleSize ?? maxSize;
-  const palette = particleColors && particleColors.length > 0 ? particleColors : [particleColor];
+  const palette = useMemo(
+    () => (particleColors && particleColors.length > 0 ? particleColors : [particleColor]),
+    [particleColors, particleColor],
+  );
 
   // Watch for reduced motion
   useEffect(() => {

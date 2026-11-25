@@ -276,8 +276,7 @@ def main():
 
 def notify_realtime_stream(critical_count: int, high_count: int, findings: list, total_files: int):
     """
-    Broadcasts CI/CD push results to VibeSecurity web Dashboard in real-time
-    via Supabase Realtime WebSocket broadcast.
+    Reports CI/CD push results to the VibeSecurity dashboard through the backend.
     """
     try:
         import subprocess
@@ -354,53 +353,31 @@ def notify_realtime_stream(critical_count: int, high_count: int, findings: list,
             "cwe": cwe
         }
 
-        # 1. Primary: Deliver via notify_realtime.js WebSocket connection
-        script_path = Path(__file__).resolve().parent / "notify_realtime.js"
-        if script_path.exists():
-            try:
-                import base64
-                b64_payload = base64.b64encode(json.dumps(incident_payload).encode("utf-8")).decode("ascii")
-                res = subprocess.run(
-                    ["node", str(script_path), b64_payload],
-                    capture_output=True,
-                    text=True,
-                    timeout=8
-                )
-                if res.returncode == 0:
-                    print(f"{CYAN}📡 [Realtime Sync] WebSocket broadcast delivered to Dashboard ({inc_id}){RESET}")
-                else:
-                    print(f"[Realtime Sync] Node script failed: {res.stderr.strip() or res.stdout.strip()}")
-            except Exception as e:
-                print(f"[Realtime Sync] Process error: {e}")
-
-        # 2. Secondary fallback: HTTP broadcast
-        payload = {
-            "messages": [
-                {
-                    "topic": "realtime:vibeguard_live_interceptions",
-                    "event": "broadcast",
-                    "payload": {
-                        "type": "broadcast",
-                        "event": "live_incident",
-                        "payload": incident_payload
-                    }
-                }
-            ]
-        }
-        import urllib.request
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            "https://odqoobyxovzqzxhevnaq.supabase.co/realtime/v1/api/broadcast",
-            data=data,
-            headers={
-                "apikey": "sb_publishable_RvzfDniw_RHlWszb-Con3w_ujbl6e_M",
-                "Content-Type": "application/json"
-            }
-        )
-        urllib.request.urlopen(req, timeout=4)
-        print(f"{CYAN}📡 [Realtime Sync] Broadcast sent to VibeSecurity Dashboard ({inc_id}){RESET}")
+        _post_incident(incident_payload)
     except Exception:
         pass
+
+
+def _post_incident(incident: dict):
+    """Send the result to the dashboard, only when alerting is configured."""
+    base = os.getenv("VIBESECURITY_ALERT_URL", "").rstrip("/")
+    token = os.getenv("VIBESECURITY_ALERT_TOKEN", "")
+    if not base or not token:
+        return
+    if not base.startswith(("https://", "http://localhost", "http://127.0.0.1")):
+        print("[Realtime Sync] VIBESECURITY_ALERT_URL must use https")
+        return
+    import urllib.request
+    request = urllib.request.Request(
+        f"{base}/api/v1/alerts/incident",
+        data=json.dumps(incident).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Alert-Token": token},
+    )
+    try:
+        urllib.request.urlopen(request, timeout=8)
+        print(f"{CYAN}[Realtime Sync] Sent to VibeSecurity Dashboard ({incident['id']}){RESET}")
+    except OSError as e:
+        print(f"[Realtime Sync] Could not send alert: {e}")
 
 
 def _check_exit(critical, high, medium, fail_on):

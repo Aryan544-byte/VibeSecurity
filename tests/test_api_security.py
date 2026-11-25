@@ -103,9 +103,81 @@ def test_expiry_downgrades_without_deleting(client, monkeypatch):
     assert "update" in names and "delete" not in names
 
 
-def test_github_status_route_is_reachable(client):
-    res = client.get("/api/v1/scan/github-status", params={"repo": "someone/else"})
-    assert res.json()["installed"] is False
+def test_incident_needs_the_token_and_goes_to_a_private_channel(client, monkeypatch):
+    import api.incidents
+
+    body = {"id": "INC-1", "type": "malicious", "threat": "t", "repo": "o/r"}
+    assert client.post("/api/v1/alerts/incident", json=body).status_code == 403
+    monkeypatch.setenv("ALERT_INGEST_TOKEN", "ingest-test")
+    assert client.post("/api/v1/alerts/incident", json=body,
+                       headers={"X-Alert-Token": "wrong"}).status_code == 403
+
+    sent = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, url, headers, json):
+            sent.append(json["messages"][0])
+            return type("R", (), {"status_code": 202})()
+
+    monkeypatch.setenv("SUPABASE_URL", "https://project.example")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
+    monkeypatch.setenv("ALERT_USER_ID", "u1")
+    monkeypatch.setattr(api.incidents.httpx, "AsyncClient", FakeClient)
+    res = client.post("/api/v1/alerts/incident", json=body, headers={"X-Alert-Token": "ingest-test"})
+    assert res.status_code == 200
+    assert sent[0]["private"] is True and sent[0]["topic"] == "incidents:u1"
+
+
+@pytest.mark.parametrize("repo", ["", "owner", "../etc", "owner/..", "http://127.0.0.1/a/b",
+                                  "https://github.com.evil.test/a/b"])
+def test_repo_scan_rejects_other_input(client, repo):
+    limiter._request_history.clear()
+    assert client.post("/api/v1/scan/repo", json={"repo": repo}).status_code == 400
+
+
+def test_github_limit_is_not_reported_as_the_users_quota(client, monkeypatch):
+    import httpx
+
+    import scanner.repo_scanner as repo_scanner
+
+    real = repo_scanner.GuardedAsyncClient
+    monkeypatch.setattr(repo_scanner, "GuardedAsyncClient", lambda **kw: real(
+        transport=httpx.MockTransport(lambda request: httpx.Response(403)), **kw))
+    res = client.post("/api/v1/scan/repo", json={"repo": "o/r"})
+    assert res.status_code == 503 and "GitHub rate limit" in res.json()["detail"]
+
+
+def test_repo_scan_reports_what_is_in_the_files(client, monkeypatch):
+    import httpx
+
+    import scanner.repo_scanner as repo_scanner
+
+    def handler(request):
+        if request.url.host == "api.github.com":
+            return httpx.Response(200, json={"tree": [
+                {"type": "blob", "path": "api/run.js", "size": 40},
+                {"type": "blob", "path": "node_modules/x.js", "size": 40},
+                {"type": "blob", "path": ".github/workflows/scan.yml", "size": 40},
+            ]})
+        if request.url.path.endswith(".yml"):
+            return httpx.Response(200, text="uses: owner/VibeSecurity@main")
+        return httpx.Response(200, text="app.post('/x', (req) => eval(req.body.code))")
+
+    real = repo_scanner.GuardedAsyncClient
+    monkeypatch.setattr(repo_scanner, "GuardedAsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    data = client.post("/api/v1/scan/repo", json={"repo": "https://github.com/o/r"}).json()
+    assert data["files_scanned"] == 1 and data["ci_configured"] is True
+    assert any(f["location"] == "api/run.js" for f in data["findings"])
 
 
 def test_code_scan_finds_issues_without_training(client):

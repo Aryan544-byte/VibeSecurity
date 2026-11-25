@@ -55,6 +55,8 @@ from api.db import router as db_router
 app.include_router(db_router, prefix="/api/v1")
 from api.ai_routes import router as ai_router
 app.include_router(ai_router, prefix="/api/v1")
+from api.incidents import router as incidents_router
+app.include_router(incidents_router, prefix="/api/v1")
 
 
 @app.get("/")

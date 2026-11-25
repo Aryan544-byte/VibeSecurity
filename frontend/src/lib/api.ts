@@ -64,8 +64,16 @@ export async function downloadReport(result: ScanResult): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export async function getGithubStatus(repo: string): Promise<{ installed?: boolean }> {
-  const res = await fetch(`${API_BASE}/api/v1/scan/github-status?repo=${encodeURIComponent(repo)}`);
-  if (!res.ok) throw new Error(`Status failed (${res.status})`);
+export async function scanRepo(repo: string): Promise<ScanResult> {
+  const res = await fetch(`${API_BASE}/api/v1/scan/repo`, {
+    method: "POST",
+    headers: await getAuthHeader(),
+    body: JSON.stringify({ repo }),
+  });
+  if (res.status === 429) throw new Error("RATE_LIMIT_EXCEEDED");
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail ?? `Repository scan failed (${res.status})`);
+  }
   return res.json();
 }

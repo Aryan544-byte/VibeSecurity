@@ -30,7 +30,7 @@ import {
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { sendEmailAlert } from "@/lib/mailer";
-import { supabase } from "@/lib/supabase";
+import { subscribeToIncidents } from "@/lib/incidents";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
@@ -81,6 +81,11 @@ function playCyberAlertSound() {
 }
 
 // Helper to determine risk level details
+// Random number for demo records
+function demoNumber(max: number) {
+  return crypto.getRandomValues(new Uint32Array(1))[0] % max;
+}
+
 function getRiskInfo(score: number) {
   if (score >= 80) return { label: "CRITICAL", color: "#FF4757", textClass: "text-severity-critical" };
   if (score >= 60) return { label: "HIGH", color: "#FF6B35", textClass: "text-severity-high" };
@@ -122,15 +127,6 @@ export default function Dashboard() {
   const trendData = useMemo(() => {
     // Take up to last 8 scans, chronological order (assuming scanHistory is newest first, so we reverse)
     const recent = [...scanHistory].slice(0, 8).reverse();
-    if (recent.length === 0) {
-      // Mock empty state data
-      return [
-        { date: "May 18", score: 60 }, { date: "May 19", score: 10 },
-        { date: "May 20", score: 80 }, { date: "May 21", score: 65 },
-        { date: "May 22", score: 30 }, { date: "May 23", score: 90 },
-        { date: "May 24", score: 45 }, { date: "May 25", score: 75 }
-      ];
-    }
     return recent.map(scan => {
       const d = new Date(scan.created_at);
       return {
@@ -176,25 +172,10 @@ export default function Dashboard() {
     });
 
     // Convert to array and sort descending by value
-    let result = Object.keys(cats).map(name => ({ name, value: cats[name] }));
+    const result = Object.keys(cats).map(name => ({ name, value: cats[name] }));
     
-    // If absolutely no data, provide the mock from the screenshot so it looks good when empty
-    const total = result.reduce((a, b) => a + b.value, 0);
-    if (total === 0) {
-      result = [
-        { name: "Exposed API Keys", value: 38 },
-        { name: "Database Security", value: 31 },
-        { name: "Infrastructure", value: 28 },
-        { name: "SSRF Detection", value: 24 },
-        { name: "Information Leaks", value: 22 },
-        { name: "Dependencies", value: 19 },
-        { name: "Security Headers", value: 16 },
-        { name: "CORS Config", value: 7 },
-      ];
-    } else {
-      result.sort((a, b) => b.value - a.value);
-    }
-    
+    result.sort((a, b) => b.value - a.value);
+
     return result;
   }, [scanHistory]);
 
@@ -221,13 +202,8 @@ export default function Dashboard() {
     cwe?: string;
   }
 
-  const DEFAULT_STREAM: InterceptionItem[] = [
-    { id: "INC-8924", type: "malicious", threat: "CWE-78: Remote OS Command Injection backdoor in api/auth.ts", repo: "Aryan544-byte/VibeSecurity", branch: "feature-patch-1", committer: "rogue-dev-42", time: "12m ago", cwe: "CWE-78" },
-    { id: "PUSH-4921", type: "safe", threat: "Clean commit: Optimized SQL query index & rate limiting middleware", repo: "Aryan544-byte/VibeSecurity", branch: "main", committer: "Aryan544-byte", time: "45m ago" },
-    { id: "INC-7410", type: "malicious", threat: "CWE-89: Unparameterized SQL Query Concatenation in lib/db.ts", repo: "Aryan544-byte/VibeSecurity", branch: "dev-update", committer: "external-pr#14", time: "2h ago", cwe: "CWE-89" },
-    { id: "PUSH-3310", type: "safe", threat: "Clean commit: Added Resend email alerts & CI/CD workflow security gate", repo: "Aryan544-byte/VibeSecurity", branch: "main", committer: "Aryan544-byte", time: "3h ago" },
-    { id: "INC-6102", type: "malicious", threat: "CWE-798: Exposed Live OpenAI API Key in src/lib/ai.ts", repo: "Aryan544-byte/VibeSecurity", branch: "quickfix", committer: "bot-sync", time: "Yesterday", cwe: "CWE-798" },
-  ];
+  // Sample records that earlier versions stored in the browser
+  const OLD_SAMPLE_IDS = ["INC-8924", "PUSH-4921", "INC-7410", "PUSH-3310", "INC-6102"];
 
   // Live Interception Stream Feed (Persisted locally across all pages)
   const [interceptionStream, setInterceptionStream] = useState<InterceptionItem[]>(() => {
@@ -235,10 +211,10 @@ export default function Dashboard() {
       const raw = localStorage.getItem("vibeguard_interception_stream");
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed.filter((i) => !OLD_SAMPLE_IDS.includes(i.id));
       }
     } catch {}
-    return DEFAULT_STREAM;
+    return [];
   });
 
   const saveInterceptionStream = (nextStream: InterceptionItem[]) => {
@@ -251,7 +227,6 @@ export default function Dashboard() {
   const [streamFilter, setStreamFilter] = useState<"all" | "malicious" | "safe">("all");
   const [isRealtimeSynced, setIsRealtimeSynced] = useState(false);
   const [selectedStreamItem, setSelectedStreamItem] = useState<InterceptionItem | null>(null);
-  const realtimeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   // Floating Top-Middle Push Alert State (EasyUI alert format)
   interface PushNotification {
@@ -291,127 +266,42 @@ export default function Dashboard() {
     timestamp: string;
   } | null>(null);
 
-  // Cross-Device Supabase Realtime WebSocket synchronization (Mobile ⇄ PC)
-  useEffect(() => {
-    const channel = supabase.channel("vibeguard_live_interceptions", {
-      config: {
-        broadcast: { self: false },
-      },
+  // Live alerts from CI, received on this user's private channel
+  useEffect(() => subscribeToIncidents((item) => {
+    setInterceptionStream((prev) => {
+      if (prev.some((p) => p.id === item.id)) return prev;
+      const next = [item, ...prev];
+      try {
+        localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
+      } catch {}
+      return next;
     });
 
-    channel
-      .on("broadcast", { event: "live_incident" }, (eventPayload) => {
-        const item = eventPayload.payload as InterceptionItem;
-        if (!item || !item.id) return;
-
-        setInterceptionStream((prev) => {
-          if (prev.some((p) => p.id === item.id)) return prev;
-          const next = [item, ...prev];
-          try {
-            localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-
-        if (item.type === "malicious") {
-          playCyberAlertSound();
-          setActiveIntrusionAlert({
-            id: item.id,
-            repo: item.repo,
-            branch: item.branch,
-            threat: item.threat,
-            committer: item.committer,
-            timestamp: "Just now (Synced)",
-          });
-          triggerPushAlert({
-            id: item.id,
-            tone: "danger",
-            committer: item.committer,
-            repo: item.repo,
-            branch: item.branch,
-            title: "🚨 Remote Push Aborted — Intrusion Intercepted in Realtime!",
-            threat: item.threat,
-            description: `[Cross-Device Realtime] Malicious push attempted on ${item.repo} by ${item.committer}. VibeGuard Shield rejected it!`,
-          });
-          toast.error(`🚨 [REALTIME ALERT] Intrusion intercepted on ${item.repo}!`, { duration: 8000 });
-        } else {
-          triggerPushAlert({
-            id: item.id,
-            tone: "success",
-            committer: item.committer,
-            repo: item.repo,
-            branch: item.branch,
-            title: "✅ Clean Push Verified in Realtime",
-            description: `[Cross-Device Realtime] ${item.committer} pushed to ${item.repo} (${item.branch}). Passed 30+ AST heuristics.`,
-          });
-          toast.success(`✅ [REALTIME SYNC] Clean push verified on ${item.repo}!`);
-        }
-      })
-      .on("broadcast", { event: "delete_incident" }, (eventPayload) => {
-        const id = eventPayload?.payload?.id;
-        if (!id) return;
-        setInterceptionStream((prev) => {
-          const next = prev.filter((p) => p.id !== id);
-          try {
-            localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-      })
-      .on("broadcast", { event: "clear_stream" }, () => {
-        setInterceptionStream([]);
-        try {
-          localStorage.removeItem("vibeguard_interception_stream");
-        } catch {}
-        setActiveIntrusionAlert(null);
-      })
-      .on("broadcast", { event: "toggle_shield" }, (eventPayload) => {
-        const { isLocked, repo } = eventPayload?.payload || {};
-        if (typeof isLocked === "boolean") {
-          setIsRepoLocked(isLocked);
-          try {
-            localStorage.setItem("vibeguard_shield_locked", String(isLocked));
-          } catch {}
-        }
-        if (repo) {
-          setLockedRepo(repo);
-          try {
-            localStorage.setItem("vibeguard_locked_repo", repo);
-          } catch {}
-        }
-      })
-      .subscribe((status, err) => {
-        console.log("📡 [VibeGuard Realtime Status]:", status, err || "");
-        if (status === "SUBSCRIBED") {
-          setIsRealtimeSynced(true);
-        } else {
-          setIsRealtimeSynced(false);
-        }
+    if (item.type === "malicious") {
+      playCyberAlertSound();
+      setActiveIntrusionAlert({
+        id: item.id,
+        repo: item.repo,
+        branch: item.branch,
+        threat: item.threat,
+        committer: item.committer,
+        timestamp: "Just now",
       });
-
-    realtimeChannelRef.current = channel;
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
+      toast.error(`🚨 Security check failed on ${item.repo}`, { duration: 8000 });
+    } else {
+      toast.success(`✅ Clean push verified on ${item.repo}`);
+    }
+  }, setIsRealtimeSynced), []);
 
   // Scans history state (persisted locally so anyone can add, view, and delete records!)
   const [localScans, setLocalScans] = useState<ScanRow[]>(() => {
     try {
       const raw = localStorage.getItem("vibeguard_scans_history");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
+      const parsed = raw ? JSON.parse(raw) : [];
+      // Drop old sample rows ("1" to "5") and made-up repository results ("gh_...")
+      if (Array.isArray(parsed)) return parsed.filter((s) => !/^([1-5]$|gh_)/.test(s.id));
     } catch {}
-    return [
-      { id: "1", displayId: "SCAN-89D4F0", target: "https://hello.com", date: "Oct 15, 2026", score: 49, findings: { m: 5, l: 3 }, status: "Complete", duration: "21s" },
-      { id: "2", displayId: "SCAN-F75D75", target: "https://vibe-security.vercel.app", date: "Sep 10, 2026", score: 24, findings: { h: 1, m: 1 }, status: "Complete", duration: "31s" },
-      { id: "3", displayId: "SCAN-9C9C03", target: "https://www.theayushtandon.com", date: "Sep 10, 2026", score: 48, findings: { h: 1, m: 3, l: 3 }, status: "Complete", duration: "17s" },
-      { id: "4", displayId: "SCAN-EC3788", target: "https://vibe-security.vercel.app", date: "Jun 8, 2026", score: 24, findings: { h: 1, m: 1 }, status: "Complete", duration: "42s" },
-      { id: "5", displayId: "SCAN-34FA18", target: "https://pornhub.com", date: "Jun 2, 2026", score: 94, findings: { c: 4, h: 3, m: 3 }, status: "Complete", duration: "69s" },
-    ];
+    return [];
   });
 
   const handleDeleteScan = (id: string) => {
@@ -441,13 +331,6 @@ export default function Dashboard() {
     const nextState = !isRepoLocked;
     setIsRepoLocked(nextState);
     localStorage.setItem("vibeguard_shield_locked", String(nextState));
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "toggle_shield",
-        payload: { isLocked: nextState, repo: lockedRepo },
-      }).catch(() => {});
-    }
     if (nextState) {
       playCyberAlertSound();
       toast.success(`🔒 Repository Shield Armed! ${lockedRepo} is now locked against malicious code & backdoors.`);
@@ -466,49 +349,28 @@ export default function Dashboard() {
     setLockedRepo(clean);
     localStorage.setItem("vibeguard_locked_repo", clean);
     setIsEditingRepo(false);
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "toggle_shield",
-        payload: { isLocked: isRepoLocked, repo: clean },
-      }).catch(() => {});
-    }
     toast.success(`Connected repository updated to ${clean}`);
   };
 
   const handleDeleteStreamItem = (id: string) => {
     const next = interceptionStream.filter((i) => i.id !== id);
     saveInterceptionStream(next);
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "delete_incident",
-        payload: { id },
-      }).catch(() => {});
-    }
     toast.success("Stream entry deleted");
   };
 
   const handleClearStream = () => {
     saveInterceptionStream([]);
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "clear_stream",
-        payload: {},
-      }).catch(() => {});
-    }
     toast.success("Stream feed cleared");
   };
 
   const simulateSafePush = () => {
-    const commitCount = Math.floor(1 + Math.random() * 3);
-    const pushId = `PUSH-${Math.floor(1000 + Math.random() * 9000)}`;
+    const commitCount = 1 + demoNumber(3);
+    const pushId = `DEMO-${1000 + demoNumber(9000)}`;
 
     const newSafeItem: InterceptionItem = {
       id: pushId,
       type: "safe",
-      threat: `Clean code push (${commitCount} commits) — All 30+ AST heuristics passed, zero security issues`,
+      threat: `[DEMO] Clean code push (${commitCount} commits) — All 30+ AST heuristics passed, zero security issues`,
       repo: lockedRepo,
       branch: "main",
       committer: "Aryan544-byte",
@@ -524,24 +386,16 @@ export default function Dashboard() {
       committer: "Aryan544-byte",
       repo: lockedRepo,
       branch: "main",
-      title: "Clean Code Push Verified (0 Vulnerabilities)",
+      title: "[DEMO] Clean Code Push",
       description: `pushed ${commitCount} commit${commitCount > 1 ? "s" : ""} to main. Passed 30+ AST security heuristics. Gate status: Accepted ✅`,
     });
 
-    toast.success(`✅ Clean push verified & saved into stream history!`);
+    toast.success(`Demo clean push added to the stream`);
 
-    // Broadcast in real-time to other connected devices (e.g., PC if triggered from Mobile)
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "live_incident",
-        payload: newSafeItem,
-      }).catch(() => {});
-    }
 
     // Dispatch verified push email notification via Resend
     sendEmailAlert({
-      threat: "Clean commit: 0 vulnerabilities detected",
+      threat: "[DEMO] Clean commit",
       repo: lockedRepo,
       committer: "Aryan544-byte",
       branch: "main",
@@ -559,15 +413,15 @@ export default function Dashboard() {
       { threat: "CWE-798: Hardcoded Stripe Live Secret Key leaked in checkout.ts", cwe: "CWE-798", committer: "unverified-dev (Push to main)" },
       { threat: "CWE-502: Insecure Deserialization via pickle.loads in pipeline.py", cwe: "CWE-502", committer: "compromised-token (PR #18)" }
     ];
-    const picked = sampleThreats[Math.floor(Math.random() * sampleThreats.length)];
-    const incId = `INC-${Math.floor(1000 + Math.random() * 9000)}`;
+    const picked = sampleThreats[demoNumber(sampleThreats.length)];
+    const incId = `DEMO-${1000 + demoNumber(9000)}`;
 
     const newIncident: InterceptionItem = {
       id: incId,
       type: "malicious",
-      threat: picked.threat,
+      threat: `[DEMO] ${picked.threat}`,
       repo: lockedRepo,
-      branch: `patch-${Math.floor(10 + Math.random() * 80)}`,
+      branch: `patch-${10 + demoNumber(80)}`,
       committer: picked.committer,
       time: "Just now",
       cwe: picked.cwe,
@@ -592,27 +446,19 @@ export default function Dashboard() {
       committer: picked.committer,
       repo: lockedRepo,
       branch: newIncident.branch,
-      title: "🚨 Push Aborted — Malicious Intrusion Intercepted!",
+      title: "[DEMO] 🚨 Simulated intrusion",
       threat: picked.threat,
       description: `attempted to push malicious/backdoor code into ${lockedRepo}. VibeGuard Shield rejected the push at the gate!`,
     });
 
-    toast.error(`🚨 INTRUSION INTERCEPTED: ${picked.cwe} blocked on ${lockedRepo}!`, {
+    toast.error(`Demo only: simulated ${picked.cwe} on ${lockedRepo}`, {
       duration: 6000,
     });
 
-    // Broadcast in real-time to other connected devices (e.g., PC if triggered from Mobile)
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "live_incident",
-        payload: newIncident,
-      }).catch(() => {});
-    }
 
     // Send real Resend email alert to owner
     sendEmailAlert({
-      threat: picked.threat,
+      threat: `[DEMO] ${picked.threat}`,
       repo: lockedRepo,
       committer: picked.committer,
       branch: newIncident.branch,
@@ -1098,8 +944,7 @@ export default function Dashboard() {
                 </div>
               </div>
               <div className="mt-4">
-                <span className="text-3xl font-bold">{totalScans > 0 ? avgRiskScore : 51}</span>
-                <p className="mt-1 text-xs font-medium text-muted-foreground">-8% vs last month</p>
+                <span className="text-3xl font-bold">{totalScans > 0 ? avgRiskScore : "–"}</span>
               </div>
             </div>
 
@@ -1137,7 +982,9 @@ export default function Dashboard() {
             {/* Line Chart */}
             <div className="flex flex-col rounded-[20px] border border-border bg-[#111118]/95 p-6 lg:col-span-2 backdrop-blur-md relative z-10">
               <h3 className="text-sm font-bold">Risk Score Trend</h3>
-              <p className="text-xs text-muted-foreground">Last {trendData.length} scans / 7 days</p>
+              <p className="text-xs text-muted-foreground">
+                {trendData.length ? `Last ${trendData.length} saved scans` : "No saved scans yet"}
+              </p>
               <div className="mt-6 h-[250px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -1206,11 +1053,11 @@ export default function Dashboard() {
               </div>
               <div className="mt-2 text-center">
                 <span className={cn("text-xs font-bold tracking-widest", postureInfo.textClass)}>
-                  {postureInfo.label}
+                  {totalScans > 0 ? postureInfo.label : "NO DATA"}
                 </span>
                 <p className="mt-4 text-[11px] text-muted-foreground">
-                  Based on {totalScans || 28} scans<br />
-                  {totalVulns || 184} total vulnerabilities found
+                  Based on {totalScans} scans<br />
+                  {totalVulns} total vulnerabilities found
                 </p>
               </div>
             </div>
@@ -1365,7 +1212,6 @@ export default function Dashboard() {
                 <p className="text-[11px] text-neutral-400 uppercase tracking-wider font-semibold mb-2">Attacks Intercepted</p>
                 <p className="text-xl font-extrabold text-red-400 flex items-center gap-2">
                   <span>{interceptionStream.filter(i => i.type === "malicious").length} Blocked</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-400 font-semibold">100% Gate Success</span>
                 </p>
                 <p className="text-[11px] text-neutral-500 mt-1">Zero malicious code reached production</p>
               </div>
@@ -1380,7 +1226,7 @@ export default function Dashboard() {
                   className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold transition-all shadow-[0_0_20px_rgba(16,185,129,0.15)] cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>⚡ Test Safe Push (Green Alert)</span>
+                  <span>⚡ Demo: Safe Push</span>
                 </button>
 
                 <button
@@ -1389,7 +1235,7 @@ export default function Dashboard() {
                   className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-bold transition-all shadow-[0_0_20px_rgba(239,68,68,0.2)] cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5 text-red-400" />
-                  <span>🚨 Test Malicious Push (Red Alert)</span>
+                  <span>🚨 Demo: Intrusion</span>
                 </button>
 
                 <button
@@ -1426,7 +1272,7 @@ export default function Dashboard() {
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                         <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                       </span>
-                      <span>{isRealtimeSynced ? "Cloud Realtime Synced (Mobile ⇄ PC)" : "Connecting Realtime..."}</span>
+                      <span>{isRealtimeSynced ? "Live alerts connected" : "Live alerts offline"}</span>
                     </div>
                   </div>
 
@@ -1571,7 +1417,7 @@ export default function Dashboard() {
                       }).length === 0 && (
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-xs text-neutral-500 font-sans">
-                            No records in this section. Run a test push above to simulate events!
+                            No records in this section. Alerts from your CI appear here.
                           </td>
                         </tr>
                       )}

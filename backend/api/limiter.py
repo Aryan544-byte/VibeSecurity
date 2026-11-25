@@ -34,3 +34,6 @@ def rate_limit_ai(request: Request):
 
 def rate_limit_email(request: Request):
     check_rate_limit(request, "email", max_requests=5, window_seconds=60)
+
+def rate_limit_incident(request: Request):
+    check_rate_limit(request, "incident", max_requests=30, window_seconds=60)
