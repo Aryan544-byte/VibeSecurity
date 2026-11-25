@@ -1,0 +1,226 @@
+"""
+Download CVEfixes and turn it into train / validation / test files.
+
+Dataset: CVEfixes v1.0.8, https://zenodo.org/records/13118970 (data CC BY 4.0,
+credit the authors if you ship a model trained on it).
+
+The archive is read as a stream: the full database is never written to disk.
+"""
+import gzip
+import hashlib
+import io
+import json
+import re
+import shutil
+import sqlite3
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from common import DATA, log, write_json
+
+URL = "https://zenodo.org/records/13118970/files/CVEfixes_v1.0.8.zip?download=1"
+MD5 = "4586a358977acfa4c60b1a2cdd096221"
+ARCHIVE = "CVEfixes_v1.0.8.zip"
+LANGUAGES = {"python", "javascript", "typescript"}
+MIN_CHARS, MAX_CHARS = 40, 20_000
+
+# table -> columns kept (everything else, including whole-file diffs, is dropped)
+KEEP = {
+    "method_change": ["method_change_id", "file_change_id", "code", "before_change", "name"],
+    "file_change": ["file_change_id", "hash", "programming_language"],
+    "fixes": ["hash", "repo_url"],
+}
+
+
+# ---------------------------------------------------------------- download
+
+def download(target: Path) -> None:
+    """Resumable: running again continues where the last attempt stopped."""
+    if target.exists():
+        return
+    part = target.with_suffix(".part")
+    done = part.stat().st_size if part.exists() else 0
+    request = urllib.request.Request(URL, headers={"User-Agent": "VibeSecurity-training"})
+    if done:
+        request.add_header("Range", f"bytes={done}-")
+    log(f"Downloading CVEfixes (about 12.7 GB), starting at {done / 1e9:.2f} GB")
+    try:
+        response = urllib.request.urlopen(request, timeout=120)
+    except urllib.error.HTTPError as e:
+        if e.code != 416:  # 416: nothing left to fetch
+            raise
+        response = None
+    if response:
+        with response:
+            if done and response.status != 206:
+                done = 0  # server ignored the range: start over
+            next_report = done + 500_000_000
+            with open(part, "ab" if done else "wb") as fh:
+                while chunk := response.read(1 << 20):
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if done >= next_report:
+                        log(f"  {done / 1e9:.1f} GB")
+                        next_report += 500_000_000
+
+    log("Checking the download")
+    digest = hashlib.md5()
+    with open(part, "rb") as fh:
+        while chunk := fh.read(1 << 22):
+            digest.update(chunk)
+    if digest.hexdigest() != MD5:
+        raise SystemExit(
+            "Checksum mismatch. If the download was cut short, run again. "
+            f"If it keeps failing, delete {part} and run again."
+        )
+    part.rename(target)
+
+
+# ---------------------------------------------------------------- SQL dump
+
+def statements(lines):
+    """
+    Split an SQL dump into statements. Quotes inside strings are doubled, so a
+    statement ends at a ';' line end only when the number of quotes is even.
+    """
+    buffer, odd = [], 0
+    for line in lines:
+        buffer.append(line)
+        odd ^= line.count("'") & 1
+        if not odd and line.rstrip().endswith(";"):
+            yield "".join(buffer).strip()
+            buffer = []
+
+
+_TARGET = re.compile(r"""^(CREATE TABLE|INSERT INTO)\s+(?:IF NOT EXISTS\s+)?["`\[]?(\w+)""", re.IGNORECASE)
+
+
+def extract(lines, db_path: Path) -> dict:
+    """Copy only the needed columns of the needed tables into a small database."""
+    tmp = db_path.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    out = sqlite3.connect(tmp)
+    scratch = sqlite3.connect(":memory:")
+    for table, columns in KEEP.items():
+        out.execute(f"CREATE TABLE {table} ({', '.join(columns)})")
+    counts = dict.fromkeys(KEEP, 0)
+    seen = 0
+
+    for statement in statements(lines):
+        match = _TARGET.match(statement)
+        if not match or match.group(2).lower() not in KEEP:
+            continue
+        table = match.group(2).lower()
+        scratch.execute(statement)
+        if match.group(1).upper() != "INSERT INTO":
+            continue
+        columns = KEEP[table]
+        rows = scratch.execute(f"SELECT {', '.join(columns)} FROM {table}").fetchall()
+        scratch.execute(f"DELETE FROM {table}")
+        if table == "file_change":
+            rows = [r for r in rows if str(r[2]).lower() in LANGUAGES]
+        out.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(columns))})", rows)
+        counts[table] += len(rows)
+        seen += 1
+        if seen % 100_000 == 0:
+            out.commit()
+            log(f"  read {seen:,} rows; kept {counts}")
+
+    out.commit()
+    out.close()
+    scratch.close()
+    if not all(counts.values()):
+        raise SystemExit(f"The dump did not have the expected tables. Rows found: {counts}")
+    tmp.replace(db_path)
+    return counts
+
+
+def extract_from_archive(archive: Path, db_path: Path) -> None:
+    with zipfile.ZipFile(archive) as zf:
+        members = [n for n in zf.namelist() if n.lower().endswith(".sql.gz")]
+        if not members:
+            raise SystemExit(f"No .sql.gz in the archive. It contains: {zf.namelist()[:30]}")
+        log(f"Reading {members[0]} (this takes a long time)")
+        with zf.open(members[0]) as raw, gzip.GzipFile(fileobj=raw) as unzipped:
+            text = io.TextIOWrapper(unzipped, encoding="utf-8", errors="replace", newline="")
+            log(f"Extracted: {extract(text, db_path)}")
+
+
+# ---------------------------------------------------------------- samples
+
+def _fingerprint(code: str) -> str:
+    return hashlib.sha1("".join(code.split()).encode("utf-8", "replace")).hexdigest()
+
+
+def split_for(repo: str) -> str:
+    """A whole project lands in one split, so test code is from unseen projects."""
+    bucket = int(hashlib.sha1(repo.encode()).hexdigest(), 16) % 10
+    return "test" if bucket == 0 else "val" if bucket == 1 else "train"
+
+
+def build_samples(db_path: Path, out_dir: Path) -> dict:
+    """
+    Label 1: a function as it was before a security fix. Label 0: after the fix.
+    These labels are noisy: not every function touched by a fix was flawed.
+    """
+    db = sqlite3.connect(db_path)
+    db.execute("CREATE INDEX IF NOT EXISTS i_file ON file_change (file_change_id)")
+    db.execute("CREATE INDEX IF NOT EXISTS i_fix ON fixes (hash)")
+    query = """
+        SELECT m.code, m.before_change, f.programming_language,
+               (SELECT MIN(repo_url) FROM fixes x WHERE x.hash = f.hash)
+        FROM method_change m JOIN file_change f ON f.file_change_id = m.file_change_id
+    """
+    samples = {}
+    conflicting = set()
+    for code, before, language, repo in db.execute(query):
+        if not code or not repo or not (MIN_CHARS <= len(code) <= MAX_CHARS):
+            continue
+        label = 1 if str(before).strip().lower() in ("true", "1") else 0
+        key = _fingerprint(code)
+        if key in samples and samples[key]["label"] != label:
+            conflicting.add(key)  # same code before and after: unchanged, drop it
+        samples.setdefault(key, {"code": code, "label": label, "language": language.lower(), "repo": repo})
+    db.close()
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stats = {name: {"vulnerable": 0, "clean": 0} for name in ("train", "val", "test")}
+    files = {name: open(out_dir / f"{name}.jsonl.tmp", "w", encoding="utf-8") for name in stats}
+    for key in sorted(samples):  # fixed order, so a resumed run sees the same data
+        if key in conflicting:
+            continue
+        sample = samples[key]
+        split = split_for(sample["repo"])
+        files[split].write(json.dumps(sample) + "\n")
+        stats[split]["vulnerable" if sample["label"] else "clean"] += 1
+    for name, fh in files.items():
+        fh.close()
+        Path(fh.name).replace(out_dir / f"{name}.jsonl")
+    return stats
+
+
+def main() -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    if (DATA / "stats.json").exists():
+        log(f"Data already prepared: {(DATA / 'stats.json').read_text()}")
+        return
+    db_path = DATA / "cvefixes_small.db"
+    if not db_path.exists():
+        archive = DATA / ARCHIVE
+        if not archive.exists() and shutil.disk_usage(DATA).free < 22e9:
+            raise SystemExit(f"Need about 22 GB free where {DATA} is. Set VIBE_DATA to a folder on a bigger drive.")
+        download(archive)
+        extract_from_archive(archive, db_path)
+    stats = build_samples(db_path, DATA)
+    for split, counts in stats.items():
+        if not counts["vulnerable"] or not counts["clean"]:
+            raise SystemExit(f"The {split} split lacks one of the two classes: {stats}")
+    write_json(DATA / "stats.json", stats)
+    log(f"Data ready: {stats}")
+    log(f"You may delete {DATA / ARCHIVE} to free 12.7 GB.")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

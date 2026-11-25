@@ -1,0 +1,114 @@
+"""Checks the training plumbing on made-up data. No real model is trained."""
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "ai" / "training"))
+
+import prepare_data  # noqa: E402
+
+DUMP = """PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE fixes (cve_id TEXT, hash TEXT, repo_url TEXT);
+CREATE TABLE file_change (file_change_id TEXT, hash TEXT, code_before TEXT, programming_language TEXT);
+CREATE TABLE method_change (method_change_id TEXT, file_change_id TEXT, code TEXT, before_change TEXT, name TEXT);
+CREATE TABLE cve (cve_id TEXT);
+INSERT INTO cve VALUES('CVE-1');
+INSERT INTO fixes VALUES('CVE-1','h1','https://example.test/repo');
+INSERT INTO file_change VALUES('f1','h1','x = 1;
+y = ''two'';
+','Python');
+INSERT INTO file_change VALUES('f2','h1',NULL,'C');
+INSERT INTO "method_change" VALUES('m1','f1','def get(uid):
+    return db.execute(''select * from u where id='' + uid);
+','True','get');
+INSERT INTO "method_change" VALUES('m2','f1','def get(uid):
+    return db.execute(''select * from u where id=?'', (uid,))
+','False','get');
+INSERT INTO method_change VALUES('m3','f2','int main(void) { return 0; } /* padding padding */','True','main');
+COMMIT;
+"""
+
+
+def test_dump_with_multiline_strings_is_read(tmp_path):
+    db = tmp_path / "small.db"
+    counts = prepare_data.extract(DUMP.splitlines(keepends=True), db)
+    assert counts == {"method_change": 3, "file_change": 1, "fixes": 1}
+    code = sqlite3.connect(db).execute("SELECT code FROM method_change WHERE method_change_id='m1'").fetchone()[0]
+    assert "'select * from u where id=' + uid);\n" in code
+
+
+def test_samples_are_labelled_and_non_target_languages_dropped(tmp_path):
+    db = tmp_path / "small.db"
+    prepare_data.extract(DUMP.splitlines(keepends=True), db)
+    stats = prepare_data.build_samples(db, tmp_path)
+    assert sum(s["vulnerable"] for s in stats.values()) == 1
+    assert sum(s["clean"] for s in stats.values()) == 1
+
+
+def test_a_project_stays_in_one_split():
+    assert len({prepare_data.split_for("https://example.test/repo") for _ in range(5)}) == 1
+
+
+def test_stopped_training_resumes_to_the_same_result(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch", reason="run with ai/training/venv")
+    import common
+    import train
+
+    monkeypatch.setattr(common, "RUNS", tmp_path)
+
+    class Tokenizer:
+        def __call__(self, texts, **kwargs):
+            ids = torch.tensor([[len(t) % 50, t.count("+")] for t in texts])
+            return {"input_ids": ids}
+
+        def save_pretrained(self, path):
+            pass
+
+    class Tiny(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embed = torch.nn.EmbeddingBag(50, 8)
+            self.head = torch.nn.Linear(8, 2)
+
+        def forward(self, input_ids):
+            return type("Out", (), {"logits": self.head(self.embed(input_ids))})()
+
+        def save_pretrained(self, path):
+            Path(path).mkdir(parents=True)
+            torch.save(self.state_dict(), Path(path) / "m.pt")
+
+    rows = [{"code": "a" * i + "+" * (i % 3), "label": i % 2} for i in range(1, 33)]
+    args = train.build_parser().parse_args(
+        ["--batch", "4", "--accumulate", "2", "--epochs", "2", "--save-every", "1", "--lr", "0.05"])
+    device = torch.device("cpu")
+
+    def run(folder, interrupt_after=None):
+        torch.manual_seed(0)
+        model = Tiny()
+        real_save = train.save_checkpoint
+        calls = []
+
+        def save(*a, **kw):
+            real_save(*a, **kw)
+            calls.append(1)
+            if interrupt_after and len(calls) == interrupt_after:
+                raise KeyboardInterrupt
+
+        monkeypatch.setattr(train, "save_checkpoint", save)
+        try:
+            train.train(model, Tokenizer(), rows, rows[:8], args, folder, device)
+        finally:
+            monkeypatch.setattr(train, "save_checkpoint", real_save)
+        return model
+
+    straight = run(tmp_path / "a")
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path / "b", interrupt_after=3)  # stop part way through
+    resumed = run(tmp_path / "b")
+    for x, y in zip(straight.state_dict().values(), resumed.state_dict().values()):
+        assert torch.allclose(x, y)
+    assert (tmp_path / "b" / "best" / "m.pt").exists()
+    assert len(list((tmp_path / "b").glob("step-*"))) <= 2
