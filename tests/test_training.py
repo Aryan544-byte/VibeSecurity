@@ -48,6 +48,11 @@ def test_samples_are_labelled_and_non_target_languages_dropped(tmp_path):
     assert sum(s["clean"] for s in stats.values()) == 1
 
 
+def test_a_null_character_in_code_does_not_stop_extraction(tmp_path):
+    dump = DUMP.replace("return 0; }", "return 0; }" + chr(0))
+    assert prepare_data.extract(dump.splitlines(keepends=True), tmp_path / "n.db")["method_change"] == 3
+
+
 def test_a_project_stays_in_one_split():
     assert len({prepare_data.split_for("https://example.test/repo") for _ in range(5)}) == 1
 
