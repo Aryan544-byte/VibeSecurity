@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 from urllib.parse import quote
 
 from scanner.code_analyzer import analyze_api_route
+from scanner.dependencies import check_packages, choose_manifests, parse_manifest
 from scanner.secret_scanner import scan_for_secrets
 from utils.net_guard import GuardedAsyncClient
 
@@ -18,6 +19,8 @@ EXTENSIONS = (".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".cjs")
 SKIP_DIRS = {"node_modules", ".git", ".next", "dist", "build", "venv", ".venv", "vendor", "coverage"}
 MAX_FILES = 60
 MAX_FILE_BYTES = 200_000
+MAX_MANIFESTS = 10
+MAX_MANIFEST_BYTES = 5_000_000
 WEIGHTS = {"critical": 25, "high": 15, "medium": 8, "low": 3, "info": 1}
 
 
@@ -86,6 +89,11 @@ async def scan_repo(value: str) -> Dict[str, Any]:
             e["path"] for e in blobs
             if e["path"].startswith(".github/workflows/") and e["path"].endswith((".yml", ".yaml"))
         ]
+        manifests = choose_manifests([
+            e["path"] for e in blobs
+            if not SKIP_DIRS.intersection(e["path"].split("/")[:-1])
+            and e.get("size", 0) <= MAX_MANIFEST_BYTES
+        ])
         semaphore = asyncio.Semaphore(8)
 
         async def fetch(path: str):
@@ -96,6 +104,18 @@ async def scan_repo(value: str) -> Dict[str, Any]:
 
         files = await asyncio.gather(*(fetch(p) for p in code[:MAX_FILES]))
         workflow_files = await asyncio.gather(*(fetch(p) for p in workflows[:20]))
+        manifest_files = await asyncio.gather(*(fetch(p) for p in manifests[:MAX_MANIFESTS]))
+
+        packages, unresolved, unreadable = set(), 0, max(len(manifests) - MAX_MANIFESTS, 0)
+        for path, content in manifest_files:
+            try:
+                found, loose = parse_manifest(path, content)
+            except (ValueError, TypeError, AttributeError):  # missing or malformed
+                unreadable += 1
+                continue
+            packages |= found
+            unresolved += loose
+        dependencies = await check_packages(client, list(packages))
 
     findings: List[Dict[str, Any]] = []
     scanned = 0
@@ -103,7 +123,9 @@ async def scan_repo(value: str) -> Dict[str, Any]:
         if content is not None:
             scanned += 1
             findings.extend(analyze_file(path, content))
-    findings.sort(key=lambda f: -WEIGHTS.get(f["severity"], 0))
+    findings.extend(dependencies["findings"])
+    # actively exploited flaws first, then by severity
+    findings.sort(key=lambda f: (not f.get("actively_exploited"), -WEIGHTS.get(f["severity"], 0)))
 
     score = min(sum(WEIGHTS.get(f["severity"], 0) for f in findings), 100)
     level = ("critical" if score >= 75 else "high" if score >= 50 else
@@ -126,5 +148,15 @@ async def scan_repo(value: str) -> Dict[str, Any]:
         # Say so when the report does not cover the whole repository
         "files_skipped": max(len(code) - scanned, 0),
         "truncated": bool(tree.get("truncated")) or len(code) > MAX_FILES,
+        # "none": no readable versions; "partial" or "failed": do not read silence as safe
+        "dependency_check": (
+            "failed" if dependencies["status"] == "failed"
+            else "partial" if unresolved or unreadable or dependencies["skipped"]
+            else "ok" if dependencies["checked"] else "none"
+        ),
+        "dependencies_checked": dependencies["checked"],
+        "dependencies_unchecked": unresolved + dependencies["skipped"],
+        "manifests_unreadable": unreadable,
+        "exploited_list_available": dependencies["exploited_list_available"],
         "ci_configured": any(c and "vibesecurity" in c.lower() for _, c in workflow_files),
     }

@@ -95,6 +95,13 @@ CI can report each result to your own dashboard. Only you receive it, and browse
 3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
    `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
 
+## Dependency Checks
+
+Repository scans read `package-lock.json`, `package.json` and `requirements.txt` and look up every
+exactly versioned package in [OSV](https://osv.dev). Matches on CISA's Known Exploited
+Vulnerabilities list (cached for a day) are shown first. Package names and versions are sent to OSV.
+Version ranges without a lockfile, and `yarn.lock` or `pnpm-lock.yaml`, are not checked.
+
 ## Website Scans: Passive and Active
 
 Anyone gets a **passive** scan: it reads only what a normal visit loads.

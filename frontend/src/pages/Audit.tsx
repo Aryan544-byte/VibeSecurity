@@ -22,7 +22,7 @@ import { RiskGauge } from "@/components/RiskGauge";
 import { FindingCard } from "@/components/FindingCard";
 import { ScanProgress, type ScanStep } from "@/components/ScanProgress";
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { scanUrl, scanCode, scanRepo, API_BASE, downloadReport } from "@/lib/api";
+import { scanUrl, scanCode, scanRepo, API_BASE, downloadReport, describeDependencyCheck } from "@/lib/api";
 import { EXAMPLE_REPORT } from "@/lib/exampleReport";
 import { CODE_SAMPLES } from "@/lib/codeSamples";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
@@ -100,7 +100,7 @@ const SCAN_CATEGORIES: ScanCategory[] = [
     glowColor: "rgba(99,102,241,0.25)",
     borderColor: "border-indigo-500/40",
     welcome:
-      "🚀 **GitHub Repository Security Scan**\n\nProvide any public GitHub repository link (e.g. `https://github.com/owner/repo` or `facebook/react`) to run the code and secret rules over its JavaScript, TypeScript and Python files (up to 60 files) and check whether it runs VibeSecurity in CI.",
+      "🚀 **GitHub Repository Security Scan**\n\nProvide any public GitHub repository link (e.g. `https://github.com/owner/repo` or `facebook/react`) to run the code and secret rules over its JavaScript, TypeScript and Python files (up to 60 files), look up its dependencies for known vulnerabilities and check whether it runs VibeSecurity in CI.",
     placeholder: "Enter public GitHub repo URL (e.g. https://github.com/owner/repo)...",
     steps: [
       { label: "Connecting to GitHub repository...", status: "pending" },
@@ -491,6 +491,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
         content += `\n\nScanned ${data.files_scanned} files` +
           (data.files_skipped ? ` (${data.files_skipped} more were not scanned)` : "") +
           (data.truncated ? ". This report does not cover the whole repository." : ".") +
+          `\n\n${describeDependencyCheck(data)}` +
           (data.ci_configured
             ? "\n\n🟢 A workflow in this repository references VibeSecurity."
             : "\n\n🔴 No VibeSecurity workflow found. Add one with `uses: Aryan544-byte/VibeSecurity@main`.");
