@@ -25,6 +25,7 @@ MD5 = "4586a358977acfa4c60b1a2cdd096221"
 ARCHIVE = "CVEfixes_v1.0.8.zip"
 LANGUAGES = {"python", "javascript", "typescript"}
 MIN_CHARS, MAX_CHARS = 40, 20_000
+MIN_FREE = 3 * 10 ** 9  # stop before the drive is full
 
 # table -> columns kept (everything else, including whole-file diffs, is dropped)
 KEEP = {
@@ -107,6 +108,7 @@ def extract(lines, db_path: Path) -> dict:
         out.execute(f"CREATE TABLE {table} ({', '.join(columns)})")
     counts = dict.fromkeys(KEEP, 0)
     seen = 0
+    wanted_files = set()  # ids of Python, JavaScript and TypeScript files
 
     for statement in statements(lines):
         match = _TARGET.match(statement)
@@ -122,9 +124,20 @@ def extract(lines, db_path: Path) -> dict:
         scratch.execute(f"DELETE FROM {table}")
         if table == "file_change":
             rows = [r for r in rows if str(r[2]).lower() in LANGUAGES]
+            wanted_files.update(r[0] for r in rows)
+        elif table == "method_change":
+            # Drop what could never become a sample, or the database grows past the disk.
+            # A dump lists one table after another, file_change before method_change.
+            rows = [r for r in rows
+                    if r[2] and MIN_CHARS <= len(r[2]) <= MAX_CHARS
+                    and (not wanted_files or r[1] in wanted_files)]
         out.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(columns))})", rows)
         counts[table] += len(rows)
         seen += 1
+        if seen % 10_000 == 0 and shutil.disk_usage(db_path.parent).free < MIN_FREE:
+            out.close()
+            tmp.unlink(missing_ok=True)
+            raise SystemExit(f"Less than {MIN_FREE / 1e9:.0f} GB free on this drive. Free some space and run again.")
         if seen % 100_000 == 0:
             out.commit()
             log(f"  read {seen:,} rows; kept {counts}")

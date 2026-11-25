@@ -35,7 +35,8 @@ COMMIT;
 def test_dump_with_multiline_strings_is_read(tmp_path):
     db = tmp_path / "small.db"
     counts = prepare_data.extract(DUMP.splitlines(keepends=True), db)
-    assert counts == {"method_change": 3, "file_change": 1, "fixes": 1}
+    # the C function belongs to a file in another language and is not stored
+    assert counts == {"method_change": 2, "file_change": 1, "fixes": 1}
     code = sqlite3.connect(db).execute("SELECT code FROM method_change WHERE method_change_id='m1'").fetchone()[0]
     assert "'select * from u where id=' + uid);\n" in code
 
@@ -49,8 +50,23 @@ def test_samples_are_labelled_and_non_target_languages_dropped(tmp_path):
 
 
 def test_a_null_character_in_code_does_not_stop_extraction(tmp_path):
-    dump = DUMP.replace("return 0; }", "return 0; }" + chr(0))
-    assert prepare_data.extract(dump.splitlines(keepends=True), tmp_path / "n.db")["method_change"] == 3
+    dump = DUMP.replace("select * from u where id=?", "select *" + chr(0) + " from u where id=?")
+    assert prepare_data.extract(dump.splitlines(keepends=True), tmp_path / "n.db")["method_change"] == 2
+
+
+def test_oversized_functions_are_not_stored(tmp_path):
+    huge = "x" * (prepare_data.MAX_CHARS + 1)
+    dump = DUMP.replace("select * from u where id=?", huge)
+    assert prepare_data.extract(dump.splitlines(keepends=True), tmp_path / "h.db")["method_change"] == 1
+
+
+def test_unpacking_stops_before_the_drive_is_full(tmp_path, monkeypatch):
+    monkeypatch.setattr(prepare_data, "MIN_FREE", 10 ** 18)
+    row = "INSERT INTO fixes VALUES('c','h','r');" + chr(10)
+    schema = "CREATE TABLE fixes (cve_id TEXT, hash TEXT, repo_url TEXT);" + chr(10)
+    with pytest.raises(SystemExit, match="free"):
+        prepare_data.extract([schema] + [row] * 10_000, tmp_path / "f.db")
+    assert not (tmp_path / "f.tmp").exists()
 
 
 def test_a_project_stays_in_one_split():
