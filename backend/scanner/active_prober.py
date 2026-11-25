@@ -238,7 +238,9 @@ async def probe_open_redirect(client: httpx.AsyncClient, base_url: str) -> Dict[
         try:
             res = await client.get(test_url, follow_redirects=False)
             location = res.headers.get("location", "")
-            if res.status_code in (301, 302, 303, 307, 308) and evil_url in location:
+            # The destination host must be the foreign one, not merely appear in a query string
+            sent_away = urlparse(location).hostname == urlparse(evil_url).hostname
+            if res.status_code in (301, 302, 303, 307, 308) and sent_away:
                 return {
                     "id": "open_redirect",
                     "title": f"Open Redirect Vulnerability Detected",
@@ -392,7 +394,7 @@ async def probe_common_path(client: httpx.AsyncClient, base_url: str, path: str)
                     "technical_detail": f"Found exposed sensitive file at {url}",
                     "business_impact": "Directly exposes application configuration, secrets, or internal deployment structures.",
                     "location": url,
-                    "evidence": f"HTTP 200 OK, snippet: {content[:30]}",
+                    "evidence": f"HTTP 200 and the content has the format of {path}. Contents are not stored.",
                     "fix_available": False,
                     "fix_code": None
                 }
@@ -421,6 +423,8 @@ async def probe_cors(client: httpx.AsyncClient, base_url: str, endpoint: str) ->
                     "business_impact": "Attackers can perform Cross-Site Request Forgery (CSRF) and steal authenticated data from logged-in users.",
                     "location": url,
                     "evidence": f"Access-Control-Allow-Origin: {allow_origin}, Access-Control-Allow-Credentials: {allow_creds}",
+                    # Only a reflected origin with credentials is exploitable in a browser
+                    "proof": allow_origin == evil_origin,
                     "fix_available": False,
                     "fix_code": None
                 }
@@ -435,7 +439,12 @@ async def probe_graphql(client: httpx.AsyncClient, base_url: str) -> Dict[str, A
         url = urljoin(base_url, path)
         try:
             res = await client.post(url, json=query)
-            if res.status_code == 200 and '__schema' in res.text:
+            # An error message that merely mentions __schema is not introspection
+            try:
+                schema = res.json()["data"]["__schema"]["types"]
+            except (ValueError, KeyError, TypeError):
+                schema = None
+            if res.status_code == 200 and isinstance(schema, list):
                 return {
                     "id": "graphql_introspection",
                     "title": "GraphQL Introspection Enabled",

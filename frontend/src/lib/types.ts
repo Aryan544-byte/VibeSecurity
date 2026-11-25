@@ -12,6 +12,8 @@ export interface Finding {
   business_impact: string;
   evidence?: string;
   fix_available: boolean;
+  // How well the finding is backed by evidence; absent means "suspected"
+  verification?: "proven" | "observed" | "suspected";
   fix_code?: string | null;
   fix_steps?: string[] | null;
   ai_reasoning?: string | null;

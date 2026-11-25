@@ -13,6 +13,8 @@ from scanner.active_prober import run_active_probes, run_passive_probes
 from scanner.cloud_storage_tester import audit_cloud_storage
 from scanner.vulnerability_scanner import run_passive_checks, run_vulnerability_scans
 from scanner.sca_scanner import run_sca_scan
+from scanner import verification
+from scanner.ai_discovery import redact_text
 from utils.logger import get_logger
 from utils.net_guard import is_public_url_async
 from utils.helpers import calculate_risk_score, clean_url, is_valid_url
@@ -60,6 +62,7 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
 
     for f in secret_findings_raw:
         all_findings.append(_format_finding(
+            verification_level=verification.OBSERVED,
             id=f["pattern_id"],
             title=f["name"],
             severity=f["severity"],
@@ -141,6 +144,7 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
                        else await run_passive_probes(url, bundle_urls))
     for f in active_findings:
         all_findings.append(_format_finding(
+            verification_level=verification.PROVEN if f.get("proof") else None,
             id=f["id"],
             title=f["title"],
             severity=f["severity"],
@@ -228,6 +232,7 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
 
     # ── Build final result ────────────────────────────────────────────────────
     duration = round(time.monotonic() - start_time, 2)
+    all_findings = verification.order(all_findings)
     risk_score = _calculate_score(all_findings)
 
     result = {
@@ -269,9 +274,10 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
 
 def _format_finding(
     id, title, severity, category,
-    technical, business, location=None, evidence=None
+    technical, business, location=None, evidence=None, verification_level=None
 ) -> Dict[str, Any]:
     return {
+        "verification": verification_level or verification.level(str(id)),
         "id": id,
         "title": title,
         "severity": severity,
@@ -279,7 +285,8 @@ def _format_finding(
         "technical_detail": technical,
         "business_impact": business,
         "location": location,
-        "evidence": evidence,
+        # A report never needs the secret itself
+        "evidence": redact_text(evidence) if evidence else evidence,
         "fix_available": False,  # Phase 3 adds AI fixes
         "fix_code": None,
     }
