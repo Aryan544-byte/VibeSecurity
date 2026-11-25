@@ -22,7 +22,7 @@ import { RiskGauge } from "@/components/RiskGauge";
 import { FindingCard } from "@/components/FindingCard";
 import { ScanProgress, type ScanStep } from "@/components/ScanProgress";
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { scanUrl, scanCode, scanRepo, API_BASE, downloadReport, describeDependencyCheck } from "@/lib/api";
+import { scanUrl, scanCode, scanRepo, API_BASE, downloadReport, describeDependencyCheck, describeAiReview } from "@/lib/api";
 import { EXAMPLE_REPORT } from "@/lib/exampleReport";
 import { CODE_SAMPLES } from "@/lib/codeSamples";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
@@ -253,6 +253,9 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   const [scanState, setScanState] = useState<"idle" | "scanning" | "done" | "error">("idle");
   const [steps, setSteps] = useState<ScanStep[]>(category.steps);
   const [percent, setPercent] = useState(0);
+  // Off by default: turning it on sends code excerpts to an outside service
+  const [aiReview, setAiReview] = useState(false);
+  const offersAiReview = category.id === "code" || category.id === "github";
   const intervalRef = useRef<number | null>(null);
 
   // The welcome buttons outlive a render, so they call the latest handler
@@ -472,9 +475,9 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
 
     try {
       const data = isCodeTab
-        ? await scanCode({ api_route_code: userText })
+        ? await scanCode({ api_route_code: userText, ai_review: aiReview })
         : isGithubTab
-          ? await scanRepo(cleanUrl)
+          ? await scanRepo(cleanUrl, aiReview)
           : await scanUrl(cleanUrl);
       stopProgressSimulation(true);
       setScanState("done");
@@ -487,6 +490,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
 
       const label = isCodeTab ? "your code snippet" : `**${cleanUrl}**`;
       let content = `✅ Audit complete for ${label}: **${data.findings.length} findings**, Risk Score **${data.risk_score}/100**.`;
+      if (data.ai_review) content += `\n\n${describeAiReview(data.ai_review)}`;
       if (isGithubTab) {
         content += `\n\nScanned ${data.files_scanned} files` +
           (data.files_skipped ? ` (${data.files_skipped} more were not scanned)` : "") +
@@ -568,6 +572,16 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
   }, [messages, steps, percent]);
 
   return (
+    <div className="flex h-full flex-1 flex-col">
+      {offersAiReview && (
+        <label className="flex items-start gap-2 px-5 py-2 text-[11px] text-neutral-400 cursor-pointer">
+          <input type="checkbox" checked={aiReview} onChange={(e) => setAiReview(e.target.checked)} />
+          <span>
+            Also ask an AI to look for flaws. Excerpts of this code, with detected secrets removed, are sent to
+            Groq. Requires sign-in.
+          </span>
+        </label>
+      )}
     <Chat
       messages={renderedMessages}
       onSendMessage={handleSendMessage}
@@ -580,6 +594,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       onClearChat={handleResetChat}
       className="h-full flex-1 border-none bg-transparent rounded-none"
     />
+    </div>
   );
 }
 

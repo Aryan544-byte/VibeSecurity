@@ -8,8 +8,8 @@ logger = get_logger(__name__)
 
 # Use Groq API instead of local Ollama
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-# Llama 3.1 8B is blazing fast and completely free on Groq
-MODEL = "llama-3.1-8b-instant"
+# llama-3.1-8b-instant was withdrawn; this is Groq's listed replacement
+MODEL = os.getenv("AI_FIX_MODEL") or "openai/gpt-oss-20b"
 
 SYSTEM_PROMPT = """You are a senior application security engineer specializing in web app vulnerabilities.
 You analyze code and security findings for vibe-coded apps built with Next.js, Supabase, and Firebase.
@@ -136,6 +136,7 @@ async def _call_groq(prompt: str) -> Optional[str]:
                     "response_format": {"type": "json_object"},
                     "temperature": 0.1,
                     "max_tokens": 2000,
+                    "reasoning_effort": "low",
                 }
             )
 

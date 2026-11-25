@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from api.limiter import rate_limit_scan, rate_limit_email
 from scanner.repo_scanner import RepoScanError, scan_repo
 from scanner.opengrep import analyze_files, is_supported_code, superseded
+from scanner.ai_discovery import discover
 from api.auth import get_user_plan, require_user
 from api.ownership import audit_active_scan, find_proof
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
@@ -14,7 +15,7 @@ from scanner.firebase_analyzer import analyze_firebase_rules
 from scanner.schema_analyzer import analyze_schema
 from scanner.code_analyzer import analyze_api_route
 from scanner.env_analyzer import analyze_env_names
-from scanner.ai_analyzer import analyze_finding_with_ai, check_ai_available
+from scanner.ai_analyzer import analyze_finding_with_ai, check_ai_available, MODEL as AI_FIX_MODEL
 from utils.logger import get_logger
 from utils.helpers import is_valid_url, clean_url
 from utils.net_guard import is_public_url_async
@@ -48,6 +49,15 @@ async def run_authorised_scan(request: Request, url: str) -> dict:
     if method:
         audit_active_scan(user["id"], url, method)
     return await run_url_scan(url, active=bool(method))
+
+
+async def run_ai_review(request: Request, files: dict) -> dict:
+    """Only on request, and only for a signed-in user: code leaves this server."""
+    try:
+        await require_user(request)
+    except HTTPException:
+        return {"status": "sign_in_required", "findings": []}
+    return await discover(files)
 
 
 @router.post("/scan/url", response_model=ScanResponse, dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
@@ -166,6 +176,14 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         except Exception as ai_exc:
             logger.warning(f"AI code scan step skipped: {ai_exc}")
 
+    review = None
+    if payload.ai_review:
+        files = {name: text for name, text in (
+            ("code", payload.api_route_code), ("schema.sql", payload.schema_sql),
+            ("policies.sql", payload.rls_sql), ("firebase.rules", payload.firebase_rules)) if text}
+        review = await run_ai_review(request, files)
+        all_findings.extend(review["findings"])
+
     risk_score = _calculate_score(all_findings)
     duration = round(time.monotonic() - start_time, 2)
 
@@ -197,6 +215,7 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         "scan_duration_seconds": duration,
         "js_bundles_scanned": 0,
         "endpoints_discovered": 0,
+        "ai_review": review["status"] if review else None,
     }
 
 
@@ -263,20 +282,25 @@ async def ai_status():
     available = await check_ai_available()
     return {
         "ai_available": available,
-        "model": "llama3-8b-8192",
+        "model": AI_FIX_MODEL,
         "status": "ready" if available else "offline (Missing API Key)"
     }
 
 
 class RepoScanRequest(BaseModel):
     repo: str = Field(..., max_length=200)
+    ai_review: bool = False  # sends code excerpts to Groq
 
 
 @router.post("/scan/repo", dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
 async def scan_repository(request: Request, payload: RepoScanRequest):
     """Run the code rules over a public GitHub repository."""
     try:
-        return await scan_repo(payload.repo)
+        review = None
+        if payload.ai_review:
+            async def review(files):
+                return await run_ai_review(request, files)
+        return await scan_repo(payload.repo, review=review)
     except RepoScanError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     except httpx.HTTPError as e:

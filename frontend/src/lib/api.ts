@@ -64,11 +64,11 @@ export async function downloadReport(result: ScanResult): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export async function scanRepo(repo: string): Promise<ScanResult> {
+export async function scanRepo(repo: string, aiReview = false): Promise<ScanResult> {
   const res = await fetch(`${API_BASE}/api/v1/scan/repo`, {
     method: "POST",
     headers: await getAuthHeader(),
-    body: JSON.stringify({ repo }),
+    body: JSON.stringify({ repo, ai_review: aiReview }),
   });
   if (res.status === 429) throw new Error("RATE_LIMIT_EXCEEDED");
   if (!res.ok) {
@@ -120,6 +120,25 @@ export function describeDependencyCheck(result: ScanResult): string {
       return `⚠️ Checked ${checked} dependencies. ${unchecked} had no exact version and ${unreadable} dependency files were not read; commit a lockfile for full coverage.${exploitedNote}`;
     case "ok":
       return `Checked ${checked} dependencies against OSV.${exploitedNote}`;
+    default:
+      return "";
+  }
+}
+
+// What happened to the AI review, if one was asked for
+export function describeAiReview(status: ScanResult["ai_review"]): string {
+  switch (status) {
+    case "ok":
+      return "🤖 AI review done. Its findings are marked [Suspected]: check them before acting.";
+    case "nothing_to_review":
+      return "🤖 AI review: no risky code was found to send.";
+    case "rate_limited":
+      return "⚠️ AI review did NOT run: the usage limit was reached. Try again later.";
+    case "sign_in_required":
+      return "⚠️ AI review did NOT run: sign in to use it.";
+    case "unavailable":
+    case "failed":
+      return "⚠️ AI review did NOT run: the AI service was not available.";
     default:
       return "";
   }
