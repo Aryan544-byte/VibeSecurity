@@ -1,5 +1,6 @@
 import asyncio
 import httpx
+from utils.net_guard import GuardedAsyncClient
 from typing import List, Dict, Any
 from urllib.parse import urlparse, urljoin
 from utils.logger import get_logger
@@ -10,7 +11,7 @@ async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: Li
     """Runs active network probes in parallel."""
     findings = []
     
-    async with httpx.AsyncClient(timeout=5.0, verify=False) as client:
+    async with GuardedAsyncClient(timeout=5.0, verify=False) as client:
         # 1. Source map checking
         source_map_tasks = [probe_source_map(client, url) for url in bundle_urls]
         

@@ -18,63 +18,73 @@ VibeGuard scans apps built with AI coding assistants (Cursor, Copilot, Lovable, 
 ## Project Structure
 
 ```
-vibeguard/
-├── backend/                     # FastAPI scanner engine (Python 3.11)
-│   ├── main.py                  # App entry point
-│   ├── api/                     # Routes + Pydantic schemas
-│   ├── scanner/                 # Core scanning modules
-│   │   ├── bundle_fetcher.py    # Playwright: fetch URL + extract JS bundles
-│   │   ├── secret_scanner.py    # API key regex scanner (30+ patterns)
-│   │   ├── header_auditor.py    # HTTP security header checks
-│   │   ├── endpoint_discovery.py # Extract API endpoints from JS bundles
-│   │   ├── rate_prober.py       # Rate limit detection (20-request burst)
-│   │   ├── supabase_rls_tester.py # Supabase anon RLS confirmation
-│   │   └── url_scanner.py       # Orchestrator — runs all 7 steps
-│   ├── models/                  # Data models + findings
-│   └── utils/                   # Shared helpers
-│
-├── frontend/                    # Next.js 14 + Tailwind + shadcn/ui (Phase 4)
-├── ai/                          # Ollama + fine-tuning workspace (Phase 3/9)
-└── tests/                       # Test suite
+VibeSecurity/
+├── backend/                 # FastAPI scanner API and CLI
+│   ├── main.py              # App entry point
+│   ├── cli.py               # Code scanner for CI and git hooks
+│   ├── api/                 # Routes, auth, rate limits, payments, reports
+│   ├── scanner/             # URL, code, schema and dependency scanners
+│   └── utils/               # Helpers, SSRF guard, mailer
+├── ai/                      # Knowledge base, ML engine, pattern learner, zero-day heuristics
+├── frontend/                # Vite + React + Tailwind + shadcn/ui
+└── tests/                   # Python test suite
 ```
 
 ## Quick Start
 
-```bash
-# Backend setup
+Windows PowerShell, from the repository root. `start.bat` runs both servers once set up.
+
+```powershell
 cd backend
 python -m venv venv
-venv\Scripts\activate          # Windows
+venv\Scripts\activate
 pip install -r requirements.txt
 playwright install chromium
-cp .env.example .env
+copy .env.example .env      # then fill in the values
 uvicorn main:app --reload
+```
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Run the tests from the repository root:
+
+```powershell
+backend\venv\Scripts\python -m pytest tests
 ```
 
 ## Tech Stack
 
-| Layer | Tool | Purpose |
-|-------|------|---------|
-| **Backend** | Python 3.11 + FastAPI | Scanner engine, REST API |
-| **Browser** | Playwright (Chromium) | Real headless browser, network interception |
-| **AI — Analysis** | Qwen2.5 Coder 3B via Ollama | Code + SQL + security pattern analysis |
-| **AI — Fixes** | Phi-3.5 Mini via Ollama | Fix generation + business impact writing |
-| **Frontend** | Next.js 14 + Tailwind + shadcn/ui | Web UI (Phase 4) |
-| **Auth** | Supabase Auth | Email + Google OAuth (Phase 5) |
-| **Payments** | Stripe | Subscription management (Phase 6) |
-| **Database** | Supabase | User accounts, scan history (Phase 5) |
-| **Storage** | Cloudflare R2 | PDF report storage (Phase 6) |
+| Layer | Tool |
+|-------|------|
+| Backend | Python (3.13 tested) + FastAPI |
+| Browser | Playwright (Chromium) |
+| AI fix suggestions | Groq API (`GROQ_API_KEY`) |
+| Detection engine | `ai/`, local, standard library only |
+| Frontend | Vite + React + Tailwind + shadcn/ui |
+| Auth and database | Supabase |
+| Payments | Lemon Squeezy |
+| Email alerts | Resend |
 
-## AI Architecture
+## AI Detection Engine
 
-Two small language models running locally via Ollama — **zero API cost per scan**:
+Every scan runs the knowledge base, ML engine, learned patterns and zero-day heuristics.
+Scans do **not** train the models. Training happens only through reviewed feedback:
 
-| Model | Job | VRAM | Params |
-|-------|-----|------|--------|
-| Qwen2.5 Coder 3B | Code analysis, SQL, RLS, security patterns | ~2.0 GB | 3B |
-| Phi-3.5 Mini | Fix generation + plain-English business impact | ~2.4 GB | 3.8B |
+- `POST /api/v1/ai/learn` and `/ai/retrain` need the `X-Admin-Token` header (`AI_ADMIN_TOKEN`).
+- Mark a wrong finding with `"false_positive": true`; send an empty `findings` list for known-clean code.
+- Credentials are redacted before anything is stored in `ai/data/` (ignored by git).
 
-Models load **sequentially** (never simultaneously). Peak VRAM: ~2.5 GB.
+## Security Setup
+
+- **Database:** new projects run `frontend/supabase_schema.sql`. Existing projects run
+  `frontend/supabase_migrations/20261126_lock_down_profiles.sql`.
+- **Payments:** the webhook needs `LEMON_SQUEEZY_WEBHOOK_SECRET` and `SUPABASE_SERVICE_ROLE_KEY`.
+- **Scanner:** private and internal addresses are refused. For local testing only, set
+  `ALLOW_PRIVATE_SCAN_TARGETS=1`.
 
 ## Monetization
 

@@ -7,6 +7,7 @@ and tests AWS S3 buckets for open access.
 import re
 import json
 import httpx
+from utils.net_guard import GuardedAsyncClient
 import asyncio
 from typing import List, Dict, Any
 from utils.logger import get_logger
@@ -21,7 +22,7 @@ async def run_sca_scan(js_content: str, base_url: str) -> List[Dict[str, Any]]:
     """Master SCA scanner: package.json CVE check + S3 bucket scan."""
     findings = []
 
-    async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
+    async with GuardedAsyncClient(timeout=10.0, verify=False) as client:
         tasks = [
             scan_package_json_cves(client, base_url),
             scan_s3_buckets(client, js_content),

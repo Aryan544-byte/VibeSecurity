@@ -8,14 +8,23 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
+# The proxy only serves what the frontend uses. Row access is enforced by RLS.
+ALLOWED = {
+    "profiles": {"GET"},
+    "scan_history": {"GET", "POST", "DELETE"},
+}
+
 @router.api_route("/db/{table}", methods=["GET", "POST", "DELETE", "PATCH", "PUT"], dependencies=[Depends(rate_limit_db)])
 async def supabase_proxy(table: str, request: Request):
     """
     Secure proxy for Supabase queries.
     Prevents exposing direct DB queries in the frontend bundle.
     """
-    supabase_url = os.getenv("SUPABASE_URL")
-    supabase_anon = os.getenv("SUPABASE_ANON_KEY")
+    if request.method not in ALLOWED.get(table, set()):
+        raise HTTPException(status_code=403, detail="Not allowed")
+
+    supabase_url = os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL")
+    supabase_anon = os.getenv("SUPABASE_ANON_KEY") or os.getenv("VITE_SUPABASE_ANON_KEY")
     
     if not supabase_url or not supabase_anon:
         logger.error("Supabase credentials not configured in backend")

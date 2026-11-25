@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-async function getAuthHeader(): Promise<Record<string, string>> {
+export async function getAuthHeader(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (token) {
@@ -45,6 +45,27 @@ export async function scanCode(payload: CodeScanRequest): Promise<ScanResult> {
 
 export async function getAiStatus(): Promise<{ ai_available?: boolean } & Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/api/v1/ai/status`);
+  if (!res.ok) throw new Error(`Status failed (${res.status})`);
+  return res.json();
+}
+
+export async function downloadReport(result: ScanResult): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/v1/reports/pdf`, {
+    method: "POST",
+    headers: await getAuthHeader(),
+    body: JSON.stringify(result),
+  });
+  if (!res.ok) throw new Error(`Report failed (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `vibesecurity_report_${result.scan_id.slice(0, 8)}.pdf`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function getGithubStatus(repo: string): Promise<{ installed?: boolean }> {
+  const res = await fetch(`${API_BASE}/api/v1/scan/github-status?repo=${encodeURIComponent(repo)}`);
   if (!res.ok) throw new Error(`Status failed (${res.status})`);
   return res.json();
 }

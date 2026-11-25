@@ -8,6 +8,7 @@ import os
 import sys
 import argparse
 import json
+import re
 from pathlib import Path
 import logging
 
@@ -188,7 +189,7 @@ def main():
                 total_files = 0
                 for rf in raw_files:
                     p = Path(rf)
-                    if any(part in IGNORE_DIRS for part in p.parts):
+                    if any(part in IGNORE_DIRS | exclude_set for part in p.parts):
                         continue
                     if p.name.startswith("mock_") or p.name.startswith("test_"):
                         continue

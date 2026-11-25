@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { NeonEdgeButton } from "@/components/ui/neon-edge-button";
 
-import { API_BASE } from "@/lib/api";
+import { API_BASE, getAuthHeader } from "@/lib/api";
 
 const PLANS = {
   pro: {
@@ -76,9 +76,8 @@ export default function Checkout() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/payments/checkout`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await getAuthHeader(),
         body: JSON.stringify({
-          user_id: user?.id,
           plan: planKey,
           period,
         }),

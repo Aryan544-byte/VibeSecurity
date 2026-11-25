@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request, Depends
-from api.limiter import rate_limit_scan
-from api.auth import get_user_plan
+from api.limiter import rate_limit_scan, rate_limit_email
+from api.auth import get_user_plan, require_user
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
 from scanner.url_scanner import run_url_scan
 from scanner.rls_analyzer import analyze_rls_policies
@@ -11,6 +11,7 @@ from scanner.env_analyzer import analyze_env_names
 from scanner.ai_analyzer import analyze_finding_with_ai, check_ai_available
 from utils.logger import get_logger
 from utils.helpers import is_valid_url, clean_url
+from utils.net_guard import is_public_url_async
 
 logger = get_logger(__name__)
 
@@ -37,10 +38,10 @@ async def scan_url(request: Request, payload: ScanRequest):
     """
     url = clean_url(payload.url)
 
-    if not is_valid_url(url):
+    if not is_valid_url(url) or not await is_public_url_async(url):
         raise HTTPException(
             status_code=400,
-            detail="Invalid URL. Please provide a valid http or https URL."
+            detail="Invalid URL. Please provide a public http or https URL."
         )
 
     logger.info(f"Scan requested for: {url}")
@@ -54,18 +55,6 @@ async def scan_url(request: Request, payload: ScanRequest):
             status_code=500,
             detail=f"Scan failed: {str(e)}"
         )
-
-
-@router.get("/scan/{scan_id}")
-async def get_scan_result(scan_id: str):
-    """
-    Placeholder for fetching saved scan results.
-    Will connect to Supabase in Phase 5.
-    """
-    return {
-        "message": "Scan history will be available in Phase 5 after auth is added.",
-        "scan_id": scan_id
-    }
 
 
 @router.get("/health")
@@ -108,6 +97,41 @@ async def scan_code(request: Request, payload: CodeScanRequest):
     if payload.env_var_names:
         findings = analyze_env_names(payload.env_var_names)
         all_findings.extend(findings)
+
+    # Run AI/ML + Zero-Day + Learned Pattern analysis on submitted code/config
+    combined_code = "\n\n".join(
+        part for part in [
+            payload.api_route_code,
+            payload.schema_sql,
+            payload.rls_sql,
+            payload.firebase_rules,
+        ] if part
+    )
+    if combined_code.strip() or payload.env_var_names:
+        try:
+            from api.ai_routes import get_ai_engine
+            ai_engine = get_ai_engine()
+            ai_res = await ai_engine.full_analysis(
+                code=combined_code or None,
+                config=payload.env_var_names,
+                scan_type="code",
+            )
+            existing_ids = {f.get("id") for f in all_findings}
+            for af in ai_res.get("findings", []):
+                if af.get("id") not in existing_ids:
+                    all_findings.append({
+                        "id": af.get("id", "ai_finding"),
+                        "name": af.get("title", "AI/ML Finding"),
+                        "severity": af.get("severity", "medium"),
+                        "category": af.get("category", "AI Detection"),
+                        "technical": af.get("technical_detail") or af.get("description", ""),
+                        "business": af.get("business_impact") or af.get("remediation", ""),
+                        "evidence": af.get("evidence"),
+                        "fix": af.get("remediation"),
+                    })
+                    existing_ids.add(af.get("id"))
+        except Exception as ai_exc:
+            logger.warning(f"AI code scan step skipped: {ai_exc}")
 
     risk_score = _calculate_score(all_findings)
     duration = round(time.monotonic() - start_time, 2)
@@ -288,31 +312,21 @@ async def full_scan(request: Request, payload: ScanRequest):
     return url_result
 
 from utils.mailer import send_resend_email
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
 
 class AlertEmailPayload(BaseModel):
-    to_email: Optional[str] = None
-    subject: Optional[str] = None
-    html: Optional[str] = None
-    threat: Optional[str] = None
-    repo: Optional[str] = "Aryan544-byte/VibeSecurity"
-    committer: Optional[str] = "unknown_user"
-    branch: Optional[str] = "main"
-    is_malicious: Optional[bool] = True
+    threat: str = Field("", max_length=500)
+    repo: str = Field("your repository", max_length=200)
+    committer: str = Field("unknown_user", max_length=100)
+    branch: str = Field("main", max_length=200)
+    is_malicious: bool = True
 
-@router.post("/alerts/send-email")
-async def send_alert_email_route(payload: AlertEmailPayload):
-    result = await send_resend_email(
-        to_email=payload.to_email,
-        subject=payload.subject,
-        html=payload.html,
-        threat=payload.threat,
-        repo=payload.repo,
-        committer=payload.committer,
-        branch=payload.branch,
-        is_malicious=payload.is_malicious
-    )
+@router.post("/alerts/send-email", dependencies=[Depends(rate_limit_email)])
+async def send_alert_email_route(payload: AlertEmailPayload, user: dict = Depends(require_user)):
+    """Send an alert to the signed-in user's own address only."""
+    if not user.get("email"):
+        raise HTTPException(status_code=400, detail="Account has no email address")
+    result = await send_resend_email(to_email=user["email"], **payload.model_dump())
     if not result.get("success"):
-        raise HTTPException(status_code=500, detail=result.get("error", "Failed to send email"))
+        raise HTTPException(status_code=502, detail="Failed to send email")
     return result

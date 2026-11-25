@@ -49,7 +49,7 @@ const stepDescriptions: Record<string, string> = {
   "Generating CI/CD GitHub Actions & GitLab workflow...": "Synthesizing automated GitHub Actions / GitLab CI pipeline plugin",
 };
 
-const stepDetails: Record<string, any> = {
+const stepDetails: Record<string, { input: string | Record<string, string>; output: string | Record<string, string> }> = {
   "Connecting to target...": {
     input: { protocol: "HTTPS/2", cipher: "TLS_AES_256_GCM_SHA384" },
     output: { status: "200 OK", latency: "38ms" },

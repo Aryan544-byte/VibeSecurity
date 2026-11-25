@@ -1,5 +1,6 @@
 import asyncio
 import httpx
+from utils.net_guard import GuardedAsyncClient
 from typing import List, Dict, Any
 from utils.logger import get_logger
 
@@ -71,7 +72,7 @@ async def _probe_single_endpoint(url: str) -> Dict[str, Any]:
     status_codes = []
     response_times = []
 
-    async with httpx.AsyncClient(
+    async with GuardedAsyncClient(
         timeout=PROBE_TIMEOUT,
         follow_redirects=True,
         verify=False  # Don't fail on self-signed certs

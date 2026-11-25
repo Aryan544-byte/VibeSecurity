@@ -6,6 +6,12 @@ if sys.platform == "win32":
     # Monkeypatch to force Uvicorn's reload workers to use Proactor
     asyncio.WindowsSelectorEventLoopPolicy = asyncio.WindowsProactorEventLoopPolicy
 
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Load backend/.env before any module reads the environment
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from api.routes import router
@@ -47,6 +53,8 @@ app.include_router(payments_router, prefix="/api/v1")
 app.include_router(reports_router, prefix="/api/v1")
 from api.db import router as db_router
 app.include_router(db_router, prefix="/api/v1")
+from api.ai_routes import router as ai_router
+app.include_router(ai_router, prefix="/api/v1")
 
 
 @app.get("/")

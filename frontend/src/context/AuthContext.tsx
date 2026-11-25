@@ -66,8 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       setProfile(data as Profile | null);
-    } catch (error: any) {
-      console.error("Error fetching profile:", error.message);
+    } catch (error) {
+      console.error("Error fetching profile:", error instanceof Error ? error.message : error);
       setProfile(null);
     }
   }, []);
@@ -93,15 +93,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       setScanHistory(
-        (data ?? []).map((row: any) => ({
+        ((data ?? []) as SavedScan[]).map((row) => ({
           id: row.id,
           scan_name: row.scan_name,
-          scan_result: row.scan_result as ScanResult,
+          scan_result: row.scan_result,
           created_at: row.created_at,
         }))
       );
-    } catch (error: any) {
-      console.error("Error fetching scan history:", error.message);
+    } catch (error) {
+      console.error("Error fetching scan history:", error instanceof Error ? error.message : error);
     }
   }, []);
 
@@ -240,8 +240,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ...prev.slice(0, plan === "pro" ? MAX_PRO_SCANS - 1 : undefined),
         ]);
       }
-    } catch (error: any) {
-      console.error("Failed to save scan:", error.message);
+    } catch (error) {
+      console.error("Failed to save scan:", error instanceof Error ? error.message : error);
     }
   };
 

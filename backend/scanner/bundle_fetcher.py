@@ -3,6 +3,7 @@ import re
 from typing import List, Dict, Any
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 from utils.logger import get_logger
+from utils.net_guard import is_public_url_async
 
 logger = get_logger(__name__)
 
@@ -36,7 +37,17 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
             context = await browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
                 ignore_https_errors=True,
+                service_workers="block",
             )
+
+            # Block page-initiated requests to private or internal addresses
+            async def guard_route(route):
+                if await is_public_url_async(route.request.url):
+                    await route.continue_()
+                else:
+                    await route.abort()
+
+            await context.route("**/*", guard_route)
 
             page = await context.new_page()
 
@@ -60,6 +71,10 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
                 timeout=30000
             )
 
+            # Redirects bypass the route guard, so check where we landed
+            if not await is_public_url_async(page.url):
+                raise ValueError("Target redirected to a non-public address")
+
             if response:
                 result["response_headers"] = dict(response.headers)
                 result["final_url"] = page.url
@@ -81,7 +96,7 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
             for js_url in js_urls[:20]:  # Cap at 20 bundles
                 try:
                     js_response = await page.goto(js_url, timeout=10000)
-                    if js_response and js_response.ok:
+                    if js_response and js_response.ok and await is_public_url_async(js_response.url):
                         content = await js_response.text()
                         # Skip tiny files under 1KB — likely not interesting
                         if len(content) > 1000:

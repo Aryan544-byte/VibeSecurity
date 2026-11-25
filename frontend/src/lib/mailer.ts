@@ -1,5 +1,6 @@
+import { API_BASE, getAuthHeader } from "./api";
+
 export interface SendEmailAlertParams {
-  to_email?: string;
   threat?: string;
   repo?: string;
   committer?: string;
@@ -7,28 +8,20 @@ export interface SendEmailAlertParams {
   is_malicious?: boolean;
 }
 
-export async function sendEmailAlert(params: SendEmailAlertParams): Promise<{ success: boolean; id?: string; error?: string }> {
+// The backend sends alerts to the signed-in user's own address.
+export async function sendEmailAlert(
+  params: SendEmailAlertParams,
+): Promise<{ success: boolean; id?: string; recipient?: string; error?: string }> {
   try {
-    const res = await fetch("/api/alerts/send-email", {
+    const res = await fetch(`${API_BASE}/api/v1/alerts/send-email`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        to_email: params.to_email || "aryansingh23333@gmail.com",
-        threat: params.threat,
-        repo: params.repo || "Aryan544-byte/VibeSecurity",
-        committer: params.committer || "unknown_user",
-        branch: params.branch || "main",
-        is_malicious: params.is_malicious !== false,
-      }),
+      headers: await getAuthHeader(),
+      body: JSON.stringify(params),
     });
-    if (res.ok) {
-      const data = await res.json();
-      return { success: true, id: data.id };
-    } else {
-      const err = await res.text();
-      return { success: false, error: err };
-    }
-  } catch (e: any) {
-    return { success: false, error: e.message };
+    if (!res.ok) return { success: false, error: await res.text() };
+    const data = await res.json();
+    return { success: true, id: data.id, recipient: data.recipient };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }

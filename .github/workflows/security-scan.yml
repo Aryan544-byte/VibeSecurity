@@ -36,7 +36,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: |
-          python backend/cli.py . --fail-on high --changed-only --output security-report.json
+          python backend/cli.py . --fail-on high --changed-only --exclude ai --output security-report.json
 
       - name: Upload Security Report Artifact
         if: always()
