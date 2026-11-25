@@ -60,7 +60,7 @@ def analyze_file(path: str, content: str) -> List[Dict[str, Any]]:
     return [_finding(f, path) for f in raw]
 
 
-async def scan_repo(value: str) -> Dict[str, Any]:
+async def scan_repo(value: str, review=None) -> Dict[str, Any]:
     owner, name = parse_repo(value)
     started = time.monotonic()
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "VibeSecurity"}
@@ -130,6 +130,11 @@ async def scan_repo(value: str) -> Dict[str, Any]:
     findings = [f for f in findings if not (f["location"] in analysed and superseded(f))]
     findings.extend(_finding({**f, "id": f["id"].split(":", 1)[0]}, f["file"]) for f in deep["findings"])
     findings.extend(dependencies["findings"])
+    ai = None
+    if review:
+        ai = await review({path: content for path, content in files if content is not None})
+        findings.extend(_finding({**f, "id": "ai_suspected"}, f["file"]) | {"title": f["name"], "id": f["id"]}
+                        for f in ai["findings"])
     # actively exploited flaws first, then by severity
     findings.sort(key=lambda f: (not f.get("actively_exploited"), -WEIGHTS.get(f["severity"], 0)))
 
@@ -165,5 +170,6 @@ async def scan_repo(value: str) -> Dict[str, Any]:
         "manifests_unreadable": unreadable,
         "exploited_list_available": dependencies["exploited_list_available"],
         "deep_analysis": deep["status"],
+        "ai_review": ai["status"] if ai else None,
         "ci_configured": any(c and "vibesecurity" in c.lower() for _, c in workflow_files),
     }

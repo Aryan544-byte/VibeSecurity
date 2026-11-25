@@ -95,6 +95,14 @@ CI can report each result to your own dashboard. Only you receive it, and browse
 3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
    `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
 
+## AI Review
+
+Optional, off by default, signed-in users only, for pasted code and repository scans. Excerpts around
+risky code (about 10,000 characters per scan) are sent to Groq after detected secrets are removed.
+Results are marked **Suspected**; answers that do not quote a real line are discarded.
+Groq says it does not retain inference data by default and offers Zero Data Retention in its console's
+Data Controls. Check its terms before sending customers' code.
+
 ## Deeper Code Analysis
 
 Code and repository scans also run [Opengrep](https://github.com/opengrep/opengrep) (LGPL-2.1) with

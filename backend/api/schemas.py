@@ -44,6 +44,7 @@ class ScanResponse(BaseModel):
 
 
 class CodeScanRequest(BaseModel):
+    ai_review: bool = False  # sends code excerpts to Groq
     rls_sql: Optional[str] = None
     firebase_rules: Optional[str] = None
     schema_sql: Optional[str] = None

@@ -39,6 +39,7 @@ export interface ScanResult {
   truncated?: boolean;
   ci_configured?: boolean;
   deep_analysis?: "ok" | "failed" | "unavailable";
+  ai_review?: AiReviewStatus | null;
   dependency_check?: "ok" | "partial" | "failed" | "none";
   dependencies_checked?: number;
   dependencies_unchecked?: number;
@@ -56,9 +57,13 @@ export interface SavedScan {
 }
 
 export interface CodeScanRequest {
+  ai_review?: boolean;
   rls_sql?: string;
   firebase_rules?: string;
   schema_sql?: string;
   api_route_code?: string;
   env_var_names?: string;
 }
+
+export type AiReviewStatus =
+  | "ok" | "nothing_to_review" | "unavailable" | "rate_limited" | "failed" | "sign_in_required";

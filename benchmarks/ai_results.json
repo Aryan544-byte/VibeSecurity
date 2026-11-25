@@ -1,0 +1,72 @@
+{
+  "basic": {
+    "cases": 28,
+    "ai_alone": {
+      "detection_rate": 0.929,
+      "false_alarm_rate": 0.071,
+      "reports_that_are_wrong": 0.071,
+      "missed": [
+        "xss-js"
+      ],
+      "false_alarms": [
+        "path-js-ok"
+      ]
+    },
+    "answers_rejected": 0,
+    "without_ai": {
+      "detection_rate": 1.0,
+      "false_alarm_rate": 0.143,
+      "reports_that_are_wrong": 0.125,
+      "missed": [],
+      "false_alarms": [
+        "sqli-py-ok",
+        "redirect-js-ok"
+      ]
+    },
+    "with_ai": {
+      "detection_rate": 1.0,
+      "false_alarm_rate": 0.214,
+      "reports_that_are_wrong": 0.176,
+      "missed": [],
+      "false_alarms": [
+        "sqli-py-ok",
+        "path-js-ok",
+        "redirect-js-ok"
+      ]
+    }
+  },
+  "logic": {
+    "cases": 8,
+    "ai_alone": {
+      "detection_rate": 1.0,
+      "false_alarm_rate": 0.25,
+      "reports_that_are_wrong": 0.2,
+      "missed": [],
+      "false_alarms": [
+        "race-ok"
+      ]
+    },
+    "answers_rejected": 0,
+    "without_ai": {
+      "detection_rate": 0.0,
+      "false_alarm_rate": 0.0,
+      "reports_that_are_wrong": null,
+      "missed": [
+        "price",
+        "role",
+        "owner",
+        "race"
+      ],
+      "false_alarms": []
+    },
+    "with_ai": {
+      "detection_rate": 1.0,
+      "false_alarm_rate": 0.25,
+      "reports_that_are_wrong": 0.2,
+      "missed": [],
+      "false_alarms": [
+        "race-ok"
+      ]
+    }
+  }
+}
