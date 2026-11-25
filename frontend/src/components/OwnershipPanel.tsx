@@ -54,6 +54,15 @@ export function OwnershipPanel({ url }: { url: string }) {
           <pre className="overflow-x-auto rounded-lg bg-black/60 p-2">{challenge.file_content}</pre>
           <p>2. Or add this inside the <code>&lt;head&gt;</code> of your home page:</p>
           <pre className="overflow-x-auto rounded-lg bg-black/60 p-2">{challenge.meta_tag}</pre>
+          {challenge.dns_name && (
+            <>
+              <p>
+                3. Or add a DNS <strong>TXT</strong> record named <code>{challenge.dns_name}</code> with this value
+                (DNS changes can take a while to appear):
+              </p>
+              <pre className="overflow-x-auto rounded-lg bg-black/60 p-2">{challenge.file_content}</pre>
+            </>
+          )}
           <button type="button" className={button} disabled={busy} onClick={check}>
             Check now
           </button>

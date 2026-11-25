@@ -7,6 +7,7 @@ working as soon as the owner removes it.
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import time
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
 
+import dns.asyncresolver
+import dns.exception
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -31,6 +34,7 @@ router = APIRouter(prefix="/ownership", tags=["ownership"])
 
 FILE_PATH = "/.well-known/vibesecurity.txt"
 META_NAME = "vibesecurity-verify"
+DNS_LABEL = "_vibesecurity"
 
 
 def host_of(url: str) -> str:
@@ -74,17 +78,39 @@ class _MetaFinder(HTMLParser):
             self.in_head = False
 
 
+def dns_name(host: str) -> Optional[str]:
+    """Where the TXT record goes. IP addresses have no DNS records to prove."""
+    name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+        return None
+    except ValueError:
+        return f"{DNS_LABEL}.{name}" if "." in name else None
+
+
+async def _txt_records(name: str) -> list:
+    try:
+        answer = await dns.asyncresolver.resolve(name, "TXT", lifetime=5.0)
+    except dns.exception.DNSException:
+        return []
+    # A long value is split into several strings that belong together
+    return [b"".join(record.strings).decode("utf-8", "replace").strip() for record in answer]
+
+
 def _client():
     # No redirects: the proof must come from this host itself
     return GuardedAsyncClient(timeout=8.0, follow_redirects=False)
 
 
 async def find_proof(user_id: str, url: str) -> Optional[str]:
-    """Return "file" or "meta" if the site carries this user's token."""
+    """Return "dns", "file" or "meta" if the site carries this user's token."""
     host = host_of(url)
     token = token_for(user_id, host)
     if not token:
         return None
+    name = dns_name(host)
+    if name and token in await _txt_records(name):
+        return "dns"
     scheme = urlsplit(clean_url(url)).scheme
     try:
         async with _client() as client:
@@ -128,6 +154,7 @@ async def challenge(request: Request, payload: SiteRequest, user: dict = Depends
         "host": host,
         "file_path": FILE_PATH,
         "file_content": token,
+        "dns_name": dns_name(host),  # TXT record value = file_content
         "meta_tag": f'<meta name="{META_NAME}" content="{token}">',
     }
 

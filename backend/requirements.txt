@@ -11,3 +11,4 @@ slowapi==0.1.10
 python-multipart==0.0.34
 reportlab==5.1.2
 pytest==9.2.0
+dnspython==2.9.2

@@ -99,7 +99,7 @@ CI can report each result to your own dashboard. Only you receive it, and browse
 
 Anyone gets a **passive** scan: it reads only what a normal visit loads.
 **Active** tests (rate limits, database and storage access, probing) run only for a signed-in user
-who has proven control of the site with the token file or meta tag shown after a scan.
+who has proven control of the site with the token file, meta tag or DNS TXT record shown after a scan.
 Set `OWNERSHIP_SECRET` on the backend. Each active test is recorded in `AUDIT_LOG`.
 
 ## Benchmark

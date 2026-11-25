@@ -73,6 +73,37 @@ def test_a_comment_containing_the_tag_is_not_proof(monkeypatch):
     assert proof() is None
 
 
+def test_dns_txt_record_proves_ownership(monkeypatch):
+    token = ownership.token_for("u1", "shop.example.com")
+    asked = []
+
+    async def records(name):
+        asked.append(name)
+        return ["v=spf1 -all", token]
+
+    monkeypatch.setattr(ownership, "_txt_records", records)
+    assert proof(url="https://shop.example.com/") == "dns"
+    assert asked == ["_vibesecurity.shop.example.com"]
+
+
+def test_another_users_dns_record_is_not_proof(monkeypatch):
+    other = ownership.token_for("u2", "shop.example.com")
+
+    async def records(name):
+        return [other]
+
+    monkeypatch.setattr(ownership, "_txt_records", records)
+    site(monkeypatch, {})
+    assert proof(url="https://shop.example.com/") is None
+
+
+def test_ip_addresses_have_no_dns_proof():
+    assert ownership.dns_name("8.8.8.8") is None
+    assert ownership.dns_name("8.8.8.8:8443") is None
+    assert ownership.dns_name("[2001:db8::1]") is None
+    assert ownership.dns_name("example.com:8443") == "_vibesecurity.example.com"
+
+
 def fake_scan(monkeypatch):
     seen = []
 
