@@ -1,5 +1,6 @@
 import asyncio
 import httpx
+from utils.net_guard import GuardedAsyncClient
 import re
 from typing import List, Dict, Any
 from utils.logger import get_logger
@@ -17,7 +18,7 @@ async def audit_cloud_storage(js_content: str) -> List[Dict[str, Any]]:
     supabase_urls = set(re.findall(r'https://[a-zA-Z0-9\-]+\.supabase\.co', js_content))
     supabase_anon_keys = set(re.findall(r'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[a-zA-Z0-9\-_]+\.[a-zA-Z0-9\-_]+', js_content))
     
-    async with httpx.AsyncClient(timeout=5.0, verify=False) as client:
+    async with GuardedAsyncClient(timeout=5.0, verify=False) as client:
         tasks = []
         
         # Test Firebase

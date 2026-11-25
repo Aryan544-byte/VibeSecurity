@@ -1,30 +1,36 @@
 import time
 from fastapi import Request, HTTPException
 
-# In-memory store: { client_ip: [timestamp1, timestamp2] }
+# In-memory store: { (bucket, client_ip): [timestamp1, timestamp2] }
+# Each bucket counts separately, so dashboard queries do not use up scan quota.
 _request_history = {}
 
-def check_rate_limit(request: Request, max_requests: int = 2, window_seconds: int = 60):
+def check_rate_limit(request: Request, bucket: str, max_requests: int = 2, window_seconds: int = 60):
     plan = getattr(request.state, "user_plan", "free")
     if plan in ["pro", "enterprise"]:
         return # VIP bypass
-        
+
     client_ip = request.client.host if request.client else "127.0.0.1"
+    key = (bucket, client_ip)
     now = time.time()
-    
-    if client_ip not in _request_history:
-        _request_history[client_ip] = []
-        
+
     # Clean up old requests
-    _request_history[client_ip] = [t for t in _request_history[client_ip] if now - t < window_seconds]
-    
-    if len(_request_history[client_ip]) >= max_requests:
+    recent = [t for t in _request_history.get(key, []) if now - t < window_seconds]
+    _request_history[key] = recent
+
+    if len(recent) >= max_requests:
         raise HTTPException(status_code=429, detail="RATE_LIMIT_EXCEEDED")
-        
-    _request_history[client_ip].append(now)
+
+    recent.append(now)
 
 def rate_limit_scan(request: Request):
-    check_rate_limit(request, max_requests=2, window_seconds=60)
+    check_rate_limit(request, "scan", max_requests=2, window_seconds=60)
 
 def rate_limit_db(request: Request):
-    check_rate_limit(request, max_requests=60, window_seconds=60)
+    check_rate_limit(request, "db", max_requests=60, window_seconds=60)
+
+def rate_limit_ai(request: Request):
+    check_rate_limit(request, "ai", max_requests=10, window_seconds=60)
+
+def rate_limit_email(request: Request):
+    check_rate_limit(request, "email", max_requests=5, window_seconds=60)

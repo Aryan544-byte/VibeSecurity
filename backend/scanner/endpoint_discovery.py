@@ -7,22 +7,22 @@ logger = get_logger(__name__)
 # Patterns to extract API endpoints from JS bundle
 ENDPOINT_PATTERNS = [
     # fetch("...", ...) or fetch('...')
-    r'fetch\s*\(\s*["\`]([^"\'`\s]{4,200})["\`]',
+    r'fetch\s*\(\s*["\'`]([^"\'`\s]{4,200})["\'`]',
     # axios.get/post/put/delete("...")
-    r'axios\s*\.\s*(?:get|post|put|delete|patch)\s*\(\s*["\`]([^"\'`\s]{4,200})["\`]',
+    r'axios\s*\.\s*(?:get|post|put|delete|patch)\s*\(\s*["\'`]([^"\'`\s]{4,200})["\'`]',
     # axios({ url: "..." })
-    r'url\s*:\s*["\`]([^"\'`\s]{4,200})["\`]',
+    r'url\s*:\s*["\'`]([^"\'`\s]{4,200})["\'`]',
     # supabase.from("table_name")
-    r'supabase\s*\.\s*from\s*\(\s*["\`]([^"\'`\s]{1,60})["\`]',
+    r'supabase\s*\.\s*from\s*\(\s*["\'`]([^"\'`\s]{1,60})["\'`]',
     # Next.js API routes pattern /api/...
-    r'["\`](/api/[a-zA-Z0-9\-_/]{1,100})["\`]',
+    r'["\'`](/api/[a-zA-Z0-9\-_/]{1,100})["\'`]',
     # GraphQL endpoints
-    r'["\`](https?://[^"\'`\s]{4,200}/graphql)["\`]',
+    r'["\'`](https?://[^"\'`\s]{4,200}/graphql)["\'`]',
 ]
 
 # Supabase table extraction
 SUPABASE_TABLE_PATTERN = re.compile(
-    r'\.from\s*\(\s*["\`]([^"\'`\s]{1,60})["\`]\s*\)',
+    r'\.from\s*\(\s*["\'`]([^"\'`\s]{1,60})["\'`]\s*\)',
     re.IGNORECASE
 )
 

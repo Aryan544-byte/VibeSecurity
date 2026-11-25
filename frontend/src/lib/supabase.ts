@@ -14,8 +14,8 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 export interface Profile {
   id: string;
   email: string;
-  plan: "pro" | "enterprise";
-  plan_period: "monthly" | "yearly" | null;
+  plan: "free" | "pro" | "enterprise";
+  plan_period: "monthly" | "yearly" | "1week" | null;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
   created_at: string;

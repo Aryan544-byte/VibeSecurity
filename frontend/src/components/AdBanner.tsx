@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 // Tell TypeScript about the Google Ads global variable
 declare global {
   interface Window {
-    adsbygoogle: any[];
+    adsbygoogle: unknown[];
   }
 }
 
@@ -19,9 +19,6 @@ export function AdBanner({ className, adSlot = "YOUR_AD_SLOT_ID" }: AdBannerProp
   const adRef = useRef<HTMLModElement>(null);
   const adLoaded = useRef(false);
 
-  // Hide ads for Pro and Enterprise users
-  if (isPro) return null;
-
   useEffect(() => {
     // Only push the ad once per component mount
     if (adRef.current && !adLoaded.current) {
@@ -32,7 +29,10 @@ export function AdBanner({ className, adSlot = "YOUR_AD_SLOT_ID" }: AdBannerProp
         console.error("AdSense error:", err);
       }
     }
-  }, []);
+  }, [isPro]);
+
+  // Hide ads for Pro and Enterprise users
+  if (isPro) return null;
 
   return (
     <div

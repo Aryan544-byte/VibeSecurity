@@ -61,7 +61,7 @@ import type { SavedScan } from "@/lib/types";
 // Synthesize futuristic Cyber Defense alert audio using Web Audio API
 function playCyberAlertSound() {
   try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioContextClass = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
     const ctx = new AudioContextClass();
     const osc = ctx.createOscillator();
@@ -251,7 +251,7 @@ export default function Dashboard() {
   const [streamFilter, setStreamFilter] = useState<"all" | "malicious" | "safe">("all");
   const [isRealtimeSynced, setIsRealtimeSynced] = useState(false);
   const [selectedStreamItem, setSelectedStreamItem] = useState<InterceptionItem | null>(null);
-  const realtimeChannelRef = useRef<any>(null);
+  const realtimeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   // Floating Top-Middle Push Alert State (EasyUI alert format)
   interface PushNotification {
@@ -541,7 +541,6 @@ export default function Dashboard() {
 
     // Dispatch verified push email notification via Resend
     sendEmailAlert({
-      to_email: "aryansingh23333@gmail.com",
       threat: "Clean commit: 0 vulnerabilities detected",
       repo: lockedRepo,
       committer: "Aryan544-byte",
@@ -613,7 +612,6 @@ export default function Dashboard() {
 
     // Send real Resend email alert to owner
     sendEmailAlert({
-      to_email: "aryansingh23333@gmail.com",
       threat: picked.threat,
       repo: lockedRepo,
       committer: picked.committer,
@@ -621,7 +619,7 @@ export default function Dashboard() {
       is_malicious: true,
     }).then((res) => {
       if (res.success) {
-        toast.info(`📧 Cyber alert email delivered to aryansingh23333@gmail.com via Resend!`, { duration: 5000 });
+        toast.info(`📧 Cyber alert email delivered to ${res.recipient}!`, { duration: 5000 });
       }
     }).catch(() => {});
   };
@@ -766,7 +764,7 @@ export default function Dashboard() {
         return (
           <Badge
             variant="soft"
-            tone={isProtected ? "info" : "success"}
+            tone={isProtected ? "neutral" : "success"}
             dot
             pulse
             className="text-[10px] font-semibold h-5"
@@ -1405,7 +1403,7 @@ export default function Dashboard() {
               </div>
 
               <div className="text-[11px] text-neutral-500 flex items-center gap-2">
-                <span>Alerts sent to <span className="text-neutral-300 font-mono">aryansingh23333@gmail.com</span></span>
+                <span>Alerts sent to <span className="text-neutral-300 font-mono">your account email</span></span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-400 font-bold">
                   <Mail className="w-3 h-3" /> Resend Active
                 </span>

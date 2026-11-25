@@ -14,6 +14,7 @@ from scanner.cloud_storage_tester import audit_cloud_storage
 from scanner.vulnerability_scanner import run_vulnerability_scans
 from scanner.sca_scanner import run_sca_scan
 from utils.logger import get_logger
+from utils.net_guard import is_public_url_async
 from utils.helpers import calculate_risk_score, clean_url, is_valid_url
 # Add at top of url_scanner.py
 from scanner.ai_analyzer import check_ai_available
@@ -29,7 +30,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
     start_time = time.monotonic()
     url = clean_url(url)
 
-    if not is_valid_url(url):
+    if not is_valid_url(url) or not await is_public_url_async(url):
         return {
             "error": "Invalid URL provided",
             "scan_id": str(uuid.uuid4()),
@@ -178,7 +179,7 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
         ))
 
     # ── Step 10: SCA — Package CVE check + S3 Bucket Scan ────────────────────
-    logger.info("Step 10/10 — SCA: package.json CVE scan (OSV.dev) + AWS S3 bucket testing")
+    logger.info("Step 10/11 — SCA: package.json CVE scan (OSV.dev) + AWS S3 bucket testing")
     sca_findings = await run_sca_scan(js_content, url)
     for f in sca_findings:
         all_findings.append(_format_finding(
@@ -191,6 +192,35 @@ async def run_url_scan(url: str) -> Dict[str, Any]:
             location=f.get("location"),
             evidence=f.get("evidence"),
         ))
+
+    # ── Step 11: AI/ML & Zero-Day Intelligence Scan ─────────
+    try:
+        logger.info("Step 11/11 — Running AI/ML & Zero-Day Vulnerability Intelligence Engine")
+        from api.ai_routes import get_ai_engine
+        ai_engine = get_ai_engine()
+        ai_result = await ai_engine.full_analysis(
+            code=js_content[:150000] if js_content else None,
+            url=url,
+            headers=response_headers,
+            js_bundles=[js_content[:150000]] if js_content else None,
+            scan_type="web",
+        )
+        existing_ids = {f.get("id") for f in all_findings}
+        for af in ai_result.get("findings", []):
+            if af.get("id") not in existing_ids:
+                all_findings.append(_format_finding(
+                    id=af.get("id", "ai_finding"),
+                    title=af.get("title", "AI/ML Finding"),
+                    severity=af.get("severity", "medium"),
+                    category=af.get("category", "AI Detection"),
+                    technical=af.get("technical_detail") or af.get("description", ""),
+                    business=af.get("business_impact") or af.get("remediation", "Review and remediate this AI-detected vulnerability."),
+                    location=af.get("location") or url,
+                    evidence=af.get("evidence"),
+                ))
+                existing_ids.add(af.get("id"))
+    except Exception as ai_exc:
+        logger.warning(f"AI/ML engine step skipped due to error: {ai_exc}")
 
     # ── Build final result ────────────────────────────────────────────────────
     duration = round(time.monotonic() - start_time, 2)

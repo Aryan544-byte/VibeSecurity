@@ -9,29 +9,22 @@
 create table if not exists public.profiles (
   id uuid references auth.users(id) on delete cascade primary key,
   email text not null,
-  plan text not null default 'pro' check (plan in ('pro', 'enterprise')),
-  plan_period text check (plan_period in ('monthly', 'yearly')),
+  plan text not null default 'pro' check (plan in ('free', 'pro', 'enterprise')),
+  plan_period text check (plan_period in ('monthly', 'yearly', '1week')),
   stripe_customer_id text,
   stripe_subscription_id text,
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
 
--- RLS: users can only read/update their own profile
+-- RLS: users can only READ their own profile. There are deliberately no insert
+-- or update policies: only the backend (service role, which bypasses RLS) may
+-- set a plan.
 alter table public.profiles enable row level security;
 
 create policy "Users can view own profile"
   on public.profiles for select
   using (auth.uid() = id);
-
-create policy "Users can update own profile"
-  on public.profiles for update
-  using (auth.uid() = id);
-
--- Service role can insert (used by backend webhook)
-create policy "Service role can insert profiles"
-  on public.profiles for insert
-  with check (true);
 
 -- SCAN HISTORY TABLE
 -- Stores scans for Pro/Enterprise users.

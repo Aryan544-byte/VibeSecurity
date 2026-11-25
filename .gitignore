@@ -53,3 +53,6 @@ coverage.xml
 *.log
 *.tmp
 Postman-Setup.exe
+
+# Local learning data (can contain scanned code)
+ai/data/

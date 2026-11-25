@@ -1,6 +1,7 @@
 import os
 import json
 import urllib.request
+from html import escape
 from utils.logger import get_logger
 
 try:
@@ -10,28 +11,31 @@ except ImportError:
 
 logger = get_logger(__name__)
 
-RESEND_API_KEY = os.getenv("RESEND_API_KEY", "re_McRKTKgt_NnaPa9XphExF7qn6FXrm1L1B")
-ALERT_RECIPIENT_EMAIL = os.getenv("ALERT_RECIPIENT_EMAIL", "aryansingh23333@gmail.com")
-
 async def send_resend_email(
     to_email: str = None,
     subject: str = None,
     html: str = None,
     threat: str = None,
-    repo: str = "Aryan544-byte/VibeSecurity",
+    repo: str = "your repository",
     committer: str = "unknown_user",
     branch: str = "main",
     is_malicious: bool = True
 ):
-    recipient = to_email or ALERT_RECIPIENT_EMAIL
-    api_key = os.getenv("RESEND_API_KEY", RESEND_API_KEY)
+    # No defaults in code: secrets and addresses come from the environment
+    recipient = to_email or os.getenv("ALERT_RECIPIENT_EMAIL")
+    api_key = os.getenv("RESEND_API_KEY")
 
-    if not api_key:
-        logger.warning("RESEND_API_KEY is not set.")
-        return {"success": False, "error": "RESEND_API_KEY missing"}
+    if not api_key or not recipient:
+        logger.warning("RESEND_API_KEY or recipient is not set.")
+        return {"success": False, "error": "Email is not configured"}
+
+    # Subjects are plain text; the HTML body gets escaped values
+    subject_repo = " ".join(repo.split())
+    safe_repo, safe_committer, safe_branch = escape(repo), escape(committer), escape(branch)
+    safe_threat = escape(threat) if threat else None
 
     if is_malicious:
-        email_subject = subject or f"🚨 [CRITICAL ALERT] Malicious Push Blocked on {repo}"
+        email_subject = subject or f"🚨 [CRITICAL ALERT] Malicious Push Blocked on {subject_repo}"
         email_html = html or f"""
         <div style="background-color: #0B0F15; color: #FFFFFF; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 32px 24px; border-radius: 16px; border: 1px solid #EF4444; max-width: 600px; margin: 0 auto;">
           <div style="margin-bottom: 20px;">
@@ -51,15 +55,15 @@ async def send_resend_email(
             <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
               <tr>
                 <td style="color: #9CA3AF; padding: 8px 0; width: 140px; font-weight: 600;">Repository:</td>
-                <td style="color: #60A5FA; font-family: monospace; font-weight: 700; padding: 8px 0;">{repo}</td>
+                <td style="color: #60A5FA; font-family: monospace; font-weight: 700; padding: 8px 0;">{safe_repo}</td>
               </tr>
               <tr>
                 <td style="color: #9CA3AF; padding: 8px 0; font-weight: 600;">Branch / Actor:</td>
-                <td style="color: #F3F4F6; font-family: monospace; padding: 8px 0;">{branch} · {committer}</td>
+                <td style="color: #F3F4F6; font-family: monospace; padding: 8px 0;">{safe_branch} · {safe_committer}</td>
               </tr>
               <tr>
                 <td style="color: #9CA3AF; padding: 8px 0; font-weight: 600;">Detected Threat:</td>
-                <td style="color: #F87171; font-weight: 700; padding: 8px 0;">{threat or 'CWE-78: Remote Code Execution backdoor attempt'}</td>
+                <td style="color: #F87171; font-weight: 700; padding: 8px 0;">{safe_threat or 'CWE-78: Remote Code Execution backdoor attempt'}</td>
               </tr>
               <tr>
                 <td style="color: #9CA3AF; padding: 8px 0; font-weight: 600;">Gate Action:</td>
@@ -80,7 +84,7 @@ async def send_resend_email(
         </div>
         """
     else:
-        email_subject = subject or f"✅ [VERIFIED] Clean Push to {repo}"
+        email_subject = subject or f"✅ [VERIFIED] Clean Push to {subject_repo}"
         email_html = html or f"""
         <div style="background-color: #0B0F15; color: #FFFFFF; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 32px 24px; border-radius: 16px; border: 1px solid #10B981; max-width: 600px; margin: 0 auto;">
           <div style="margin-bottom: 20px;">
@@ -93,7 +97,7 @@ async def send_resend_email(
             Code Push Accepted (0 Vulnerabilities)
           </h1>
           <p style="color: #9CA3AF; font-size: 14px; margin: 0 0 24px 0; line-height: 1.5;">
-            {committer} pushed to {repo} ({branch}). VibeSecurity scanned all modified files — 0 vulnerabilities detected.
+            {safe_committer} pushed to {safe_repo} ({safe_branch}). VibeSecurity scanned all modified files — 0 vulnerabilities detected.
           </p>
 
           <div style="background-color: #121824; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 20px; margin-bottom: 24px;">

@@ -1,16 +1,15 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List
 
 
 class ScanRequest(BaseModel):
     url: str
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(json_schema_extra={
             "example": {
                 "url": "https://myapp.vercel.app"
             }
-        }
+        })
 
 
 class FindingResponse(BaseModel):
@@ -50,10 +49,9 @@ class CodeScanRequest(BaseModel):
     api_route_code: Optional[str] = None
     env_var_names: Optional[str] = None
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(json_schema_extra={
             "example": {
                 "rls_sql": "CREATE POLICY test ON profiles USING(true);",
                 "env_var_names": "NEXT_PUBLIC_OPENAI_KEY\nNEXT_PUBLIC_STRIPE_SECRET"
             }
-        }
+        })

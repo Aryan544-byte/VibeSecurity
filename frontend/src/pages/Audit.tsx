@@ -22,7 +22,7 @@ import { RiskGauge } from "@/components/RiskGauge";
 import { FindingCard } from "@/components/FindingCard";
 import { ScanProgress, type ScanStep } from "@/components/ScanProgress";
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { scanUrl, scanCode, API_BASE } from "@/lib/api";
+import { scanUrl, scanCode, API_BASE, downloadReport, getGithubStatus } from "@/lib/api";
 import { EXAMPLE_REPORT } from "@/lib/exampleReport";
 import type { Finding, ScanResult, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -530,7 +530,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
           };
           try {
             const prevScans = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
-            localStorage.setItem("vibeguard_scans_history", JSON.stringify([newUrlScan, ...prevScans.filter((s: any) => s.target !== cleanUrl)]));
+            localStorage.setItem("vibeguard_scans_history", JSON.stringify([newUrlScan, ...prevScans.filter((s: { target: string }) => s.target !== cleanUrl)]));
           } catch {}
 
           if (isPro) { await addScan(data, data.url); }
@@ -550,7 +550,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       } catch (e) {
         stopProgressSimulation(false);
         const msg = e instanceof Error ? e.message : "Scan failed";
-        let displayError = msg === "RATE_LIMIT_EXCEEDED"
+        const displayError = msg === "RATE_LIMIT_EXCEEDED"
           ? "Too many people are scanning right now! Please wait for your free turn, or upgrade to Pro to skip the queue."
           : `${msg}. Make sure the VibeSecurity API is running at ${API_BASE}.`;
         if (msg === "RATE_LIMIT_EXCEEDED") toast.error("Free scan limit reached. Please wait or upgrade.", { duration: 5000 });
@@ -636,7 +636,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
 
             try {
               const prevScans = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
-              localStorage.setItem("vibeguard_scans_history", JSON.stringify([newGhScan, ...prevScans.filter((s: any) => s.target !== cleanUrl)]));
+              localStorage.setItem("vibeguard_scans_history", JSON.stringify([newGhScan, ...prevScans.filter((s: { target: string }) => s.target !== cleanUrl)]));
             } catch {}
 
             toast.success("GitHub repository scan saved to Recent Security Scans!");
@@ -743,11 +743,8 @@ async function checkGithubRepoStatus(repoUrl: string): Promise<boolean> {
 
   // 3. Try backend status API if running
   try {
-    const res = await fetch(`http://localhost:8000/api/scan/github-status?repo=${encodeURIComponent(repoUrl)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.installed) return true;
-    }
+    const data = await getGithubStatus(repoUrl);
+    if (data.installed) return true;
   } catch {
     // backend offline or unreachable
   }
@@ -1148,7 +1145,7 @@ function ResultsView({ result, isPro, onRestart }: ResultsViewProps) {
         <div className="flex items-center gap-2">
           {isPro && (
             <button
-              onClick={() => window.open(`${API_BASE}/api/v1/reports/${result.scan_id}`, "_blank")}
+              onClick={() => downloadReport(result).catch(() => toast.error("Could not create the PDF report"))}
               className="flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-semibold text-primary transition-all hover:bg-primary/20 cursor-pointer"
             >
               Download PDF Report

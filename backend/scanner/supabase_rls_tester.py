@@ -1,5 +1,6 @@
 import re
 import httpx
+from utils.net_guard import GuardedAsyncClient
 import asyncio
 from typing import List, Dict, Any, Optional
 from utils.logger import get_logger
@@ -77,7 +78,7 @@ async def test_rls_with_anon_key(
             "products", "comments", "messages", "subscriptions"
         ]
 
-    async with httpx.AsyncClient(
+    async with GuardedAsyncClient(
         timeout=10.0,
         headers={
             "apikey": anon_key,
