@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from scanner.code_analyzer import analyze_api_route
 from scanner.dependencies import check_packages, choose_manifests, parse_manifest
+from scanner.opengrep import analyze_files
 from scanner.secret_scanner import scan_for_secrets
 from utils.net_guard import GuardedAsyncClient
 
@@ -123,6 +124,9 @@ async def scan_repo(value: str) -> Dict[str, Any]:
         if content is not None:
             scanned += 1
             findings.extend(analyze_file(path, content))
+    # Parser-based analysis of the same files, in a thread as it is a subprocess
+    deep = await asyncio.to_thread(analyze_files, {p: c for p, c in files if c is not None})
+    findings.extend(_finding({**f, "id": f["id"].split(":", 1)[0]}, f["file"]) for f in deep["findings"])
     findings.extend(dependencies["findings"])
     # actively exploited flaws first, then by severity
     findings.sort(key=lambda f: (not f.get("actively_exploited"), -WEIGHTS.get(f["severity"], 0)))
@@ -158,5 +162,6 @@ async def scan_repo(value: str) -> Dict[str, Any]:
         "dependencies_unchecked": unresolved + dependencies["skipped"],
         "manifests_unreadable": unreadable,
         "exploited_list_available": dependencies["exploited_list_available"],
+        "deep_analysis": deep["status"],
         "ci_configured": any(c and "vibesecurity" in c.lower() for _, c in workflow_files),
     }

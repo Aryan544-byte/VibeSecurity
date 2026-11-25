@@ -492,6 +492,7 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
           (data.files_skipped ? ` (${data.files_skipped} more were not scanned)` : "") +
           (data.truncated ? ". This report does not cover the whole repository." : ".") +
           `\n\n${describeDependencyCheck(data)}` +
+          (data.deep_analysis && data.deep_analysis !== "ok" ? "\n\n⚠️ Deeper code analysis did not run." : "") +
           (data.ci_configured
             ? "\n\n🟢 A workflow in this repository references VibeSecurity."
             : "\n\n🔴 No VibeSecurity workflow found. Add one with `uses: Aryan544-byte/VibeSecurity@main`.");

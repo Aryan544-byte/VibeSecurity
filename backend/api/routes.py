@@ -1,8 +1,10 @@
+import asyncio
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Depends
 from pydantic import BaseModel, Field
 from api.limiter import rate_limit_scan, rate_limit_email
 from scanner.repo_scanner import RepoScanError, scan_repo
+from scanner.opengrep import analyze_files
 from api.auth import get_user_plan, require_user
 from api.ownership import audit_active_scan, find_proof
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
@@ -111,6 +113,11 @@ async def scan_code(request: Request, payload: CodeScanRequest):
     if payload.api_route_code:
         findings = analyze_api_route(payload.api_route_code)
         all_findings.extend(findings)
+
+        # The language is not known: parse it as TypeScript and as Python
+        deep = await asyncio.to_thread(
+            analyze_files, {"snippet.ts": payload.api_route_code, "snippet.py": payload.api_route_code})
+        all_findings.extend(deep["findings"])
 
     if payload.env_var_names:
         findings = analyze_env_names(payload.env_var_names)

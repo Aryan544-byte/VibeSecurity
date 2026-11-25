@@ -59,3 +59,6 @@ ai/data/
 
 # Active test log
 backend/data/
+
+# Analyser program, downloaded per machine
+tools/

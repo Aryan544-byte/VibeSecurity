@@ -95,6 +95,16 @@ CI can report each result to your own dashboard. Only you receive it, and browse
 3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
    `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
 
+## Deeper Code Analysis
+
+Code and repository scans also run [Opengrep](https://github.com/opengrep/opengrep) (LGPL-2.1) with
+our own rules in `backend/rules/security.yml`. Do not add rules from the Semgrep or Opengrep
+registries: their licences do not allow use in a hosted service.
+
+Install v2.0.0 from the project's releases into `tools/opengrep/` (ignored by git) or set
+`OPENGREP_PATH`. The server needs the build for its own operating system. Without it, scans say
+that deeper analysis did not run.
+
 ## Dependency Checks
 
 Repository scans read `package-lock.json`, `package.json` and `requirements.txt` and look up every
