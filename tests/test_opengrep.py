@@ -1,6 +1,6 @@
 import pytest
 
-from scanner.opengrep import analyze_files, engine_path
+from scanner.opengrep import analyze_files, engine_path, is_supported_code, superseded
 
 needs_engine = pytest.mark.skipif(not engine_path(), reason="Opengrep is not installed")
 
@@ -44,3 +44,47 @@ def test_typescript_and_python():
 def test_a_hostile_file_name_stays_inside_the_temporary_folder():
     result = analyze_files({"../../escape.js": "eval(req.body.x)"})
     assert result["status"] == "ok" and result["findings"][0]["file"] == "../../escape.js"
+
+
+def test_only_injection_type_findings_are_superseded():
+    assert superseded({"id": "sql_string_concat:a.js"}) and superseded({"id": "x", "cwe_id": "CWE-78"})
+    assert superseded({"id": "zd-1", "category": "path_traversal"})
+    for kept in ({"id": "api_no_auth"}, {"id": "dangerous_set_inner_html"}, {"id": "nosql_injection_risk"},
+                 {"id": "secret", "category": "Secrets"}, {"id": "x", "cwe_id": "CWE-295"}):
+        assert not superseded(kept)
+
+
+def test_other_languages_keep_the_older_findings():
+    assert is_supported_code("const a = 1;") and is_supported_code("def f(x):\n    return x")
+    assert not is_supported_code("<?php $q = 'select ' . $_GET['id'];")
+    assert not is_supported_code("public class A { public void run() {} }")
+    assert not is_supported_code("SELECT * FROM users;")
+
+
+def scan_code(code):
+    from fastapi.testclient import TestClient
+
+    from api import limiter
+    from main import app
+
+    limiter._request_history.clear()
+    res = TestClient(app).post("/api/v1/scan/code", json={"api_route_code": code})
+    assert res.status_code == 200
+    return {f["id"].split(":", 1)[0] for f in res.json()["findings"]}
+
+
+SAFE_COMMAND = ("const { execFile } = require('child_process');\n"
+                "function ping(host) {\n  execFile('ping', ['-c', '1', host], done);\n}")
+
+
+@needs_engine
+def test_code_scan_drops_a_false_alarm_the_analyser_disagrees_with(monkeypatch, tmp_path):
+    import api.ai_routes
+    from ai import VulnAIEngine
+
+    monkeypatch.setattr(api.ai_routes, "_ai_engine", VulnAIEngine(data_dir=str(tmp_path)))
+    assert "shell_injection_exec" not in scan_code(SAFE_COMMAND)
+    # without the analyser nothing is removed
+    monkeypatch.setenv("OPENGREP_PATH", "/does/not/exist")
+    assert "shell_injection_exec" in scan_code(SAFE_COMMAND)
+

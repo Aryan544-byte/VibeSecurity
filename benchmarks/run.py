@@ -21,6 +21,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "backend")]
 
 from ai import VulnAIEngine  # noqa: E402
 from scanner.code_analyzer import analyze_api_route  # noqa: E402
+from scanner.opengrep import analyze_files, is_supported_code, superseded  # noqa: E402
 from scanner.secret_scanner import scan_for_secrets  # noqa: E402
 
 SERIOUS = {"critical", "high"}
@@ -69,11 +70,30 @@ async def ai_find(cases: list) -> list:
         return flagged
 
 
+def code_scan_find(cases: list):
+    """What a pasted-code scan reports: the analyser replaces the older injection findings."""
+    flagged = []
+    engine_ok = True
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
+        engine = VulnAIEngine(data_dir=data)
+        for case in cases:
+            code = case["code"]
+            deep = analyze_files({"snippet.ts": code, "snippet.py": code})
+            engine_ok = engine_ok and deep["status"] == "ok"
+            old = analyze_api_route(code) + scan_for_secrets(code, "case")
+            old += asyncio.run(engine.full_analysis(code=code, scan_type="code"))["findings"]
+            if deep["status"] == "ok" and is_supported_code(code):
+                old = [f for f in old if not superseded(f)]
+            flagged.append(any(f.get("severity") in SERIOUS for f in old + deep["findings"]))
+    return flagged if engine_ok else None
+
+
 def evaluate(cases: list) -> dict:
     logging.disable(logging.CRITICAL)
     try:
         by_rules = [rules_find(c["code"]) for c in cases]
         by_ai = asyncio.run(ai_find(cases))
+        by_product = code_scan_find(cases)
     finally:
         logging.disable(logging.NOTSET)
     return {
@@ -81,6 +101,8 @@ def evaluate(cases: list) -> dict:
         "rules": score(cases, by_rules),
         "ai_engine": score(cases, by_ai),
         "combined": score(cases, [a or b for a, b in zip(by_rules, by_ai)]),
+        # None when the Opengrep analyser is not installed
+        "code_scan": score(cases, by_product) if by_product else None,
     }
 
 
