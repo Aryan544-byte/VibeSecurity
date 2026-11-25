@@ -83,6 +83,7 @@ export interface OwnershipChallenge {
   file_path: string;
   file_content: string;
   meta_tag: string;
+  dns_name: string | null;
 }
 
 async function ownership<T>(action: "challenge" | "check", url: string): Promise<T> {
