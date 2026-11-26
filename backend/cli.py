@@ -51,8 +51,19 @@ RESET = "\033[0m"
 SUPPORTED_EXTENSIONS = {".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".cjs"}
 IGNORE_DIRS = {
     "node_modules", ".git", ".next", "dist", "build", "venv", ".venv",
-    "__pycache__", ".turbo", "coverage", ".idea", ".vscode", "scanner", "tests", "mock"
+    "__pycache__", ".turbo", "coverage", ".idea", ".vscode", "scanner", "tests", "mock",
+    # Detection signatures and training code: by design, they contain the exact
+    # dangerous-looking function calls and algorithm names the rules below search for.
+    "ai",
 }
+# Exact file names that are example/sample text shown in the product itself,
+# never executed: flagging them only trains people to ignore real findings.
+IGNORE_FILENAMES = {"codeSamples.ts"}
+
+
+def is_example_or_fixture(path: Path) -> bool:
+    """Deliberately vulnerable demo or test-harness code, not real app logic."""
+    return path.name.startswith(("mock_", "test_")) or path.name in IGNORE_FILENAMES
 
 
 def scan_file(file_path: Path):
@@ -83,6 +94,8 @@ def scan_directory(target_dir: Path, exclude_dirs: set = None):
 
         for file in files:
             p = Path(root) / file
+            if is_example_or_fixture(p):
+                continue
             if p.suffix.lower() in SUPPORTED_EXTENSIONS:
                 total_files += 1
                 findings = scan_file(p)
@@ -191,7 +204,7 @@ def main():
                     p = Path(rf)
                     if any(part in IGNORE_DIRS | exclude_set for part in p.parts):
                         continue
-                    if p.name.startswith("mock_") or p.name.startswith("test_"):
+                    if is_example_or_fixture(p):
                         continue
                     if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
                         total_files += 1
