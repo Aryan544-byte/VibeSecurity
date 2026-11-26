@@ -491,6 +491,9 @@ function ScanPanel({ category, isPro, addScan, scanHistory, initFromParams }: Sc
       const label = isCodeTab ? "your code snippet" : `**${cleanUrl}**`;
       let content = `✅ Audit complete for ${label}: **${data.findings.length} findings**, Risk Score **${data.risk_score}/100**.`;
       if (data.ai_review) content += `\n\n${describeAiReview(data.ai_review)}`;
+      if (data.code_model === "ok") {
+        content += "\n\n🧪 Hints marked [Experimental model] come from our own model. It is often wrong: treat them only as places to look. They do not change the score.";
+      }
       if (isGithubTab) {
         content += `\n\nScanned ${data.files_scanned} files` +
           (data.files_skipped ? ` (${data.files_skipped} more were not scanned)` : "") +

@@ -102,6 +102,27 @@ file, database rows, a redirect to another site); only on verified sites. **Obse
 but not shown to be exploitable (missing header, key in a script). **Suspected**: pattern matches,
 dependency versions and AI suggestions. No scanned code is executed.
 
+## Experimental Code Model
+
+Our own model (CodeBERT fine-tuned on CVEfixes) runs locally on pasted code and repository scans.
+It **did not pass its test** and is used only as a hint:
+
+| On 145 unseen fix pairs | Result |
+|---|---|
+| Flawed version ranked above its fix | 66% (guessing 50%) |
+| Flawed functions flagged | 28% |
+| Fixed functions wrongly flagged | 16.5% (limit was 12%) |
+
+On 31 short hand-written examples it flagged 13 of 14 flawed and 9 of 17 safe functions.
+In real code, where few functions are flawed, most hints will be wrong. Hints are "info",
+experimental, at most five per scan, and do not change the risk score. It also tells the AI review
+which functions to read first (that benefit has not been measured). `CODE_MODEL_ENABLED=0` turns it
+off. The model files in `ai/models/` are not in git.
+
+Attribution: trained on [CVEfixes](https://zenodo.org/records/13118970) (Bhandari, Naseer, Moonen;
+CC BY 4.0). Base model `microsoft/codebert-base`; its model page states no licence, so confirm the
+terms before commercial use.
+
 ## AI Review
 
 Optional, off by default, signed-in users only, for pasted code and repository scans. Excerpts around

@@ -91,7 +91,8 @@ def _clean_lines(code: str) -> List[str]:
     return lines
 
 
-def select_excerpts(files: Dict[str, str], budget: int = CHAR_BUDGET) -> Tuple[List[dict], int]:
+def select_excerpts(files: Dict[str, str], budget: int = CHAR_BUDGET,
+                    flagged: List[dict] = None) -> Tuple[List[dict], int]:
     """
     Pick the riskiest regions. Returns (excerpts, number of risky regions left out).
     An excerpt is {"file", "lines": {number: text}}.
@@ -104,6 +105,10 @@ def select_excerpts(files: Dict[str, str], budget: int = CHAR_BUDGET) -> Tuple[L
             kinds = {kind for kind, pattern in _RISKY.items() if re.search(pattern, line)}
             if kinds:
                 hits[number] = kinds
+        # Functions our code model points at are worth reading even without keywords
+        for function in flagged or []:
+            if function["file"] == path and 0 < function["first"] <= len(lines):
+                hits.setdefault(function["first"], set()).add("model")
         merged: List[list] = []  # [first, last, kinds]
         for number in sorted(hits):
             first, last = max(number - CONTEXT_LINES, 1), min(number + CONTEXT_LINES, len(lines))
@@ -113,7 +118,7 @@ def select_excerpts(files: Dict[str, str], budget: int = CHAR_BUDGET) -> Tuple[L
             else:
                 merged.append([max(first, merged[-1][1] + 1) if merged else first, last, set(hits[number])])
         for first, last, kinds in merged:
-            regions.append({"file": path, "score": len(kinds), "first": first,
+            regions.append({"file": path, "score": len(kinds) + (3 if "model" in kinds else 0), "first": first,
                             "lines": {n: lines[n - 1] for n in range(first, last + 1)}})
 
     chosen, used, left_out = [], 0, 0
@@ -169,7 +174,8 @@ def validate(answers: list, excerpts: List[dict]) -> Tuple[List[dict], int]:
     return kept[:MAX_FINDINGS], rejected
 
 
-async def discover(files: Dict[str, str], transport: httpx.AsyncBaseTransport = None) -> Dict[str, Any]:
+async def discover(files: Dict[str, str], transport: httpx.AsyncBaseTransport = None,
+                   flagged: List[dict] = None) -> Dict[str, Any]:
     """
     status: ok, nothing_to_review, unavailable (no key), rate_limited or failed.
     Anything but "ok" means the AI did not review the code.
@@ -179,7 +185,7 @@ async def discover(files: Dict[str, str], transport: httpx.AsyncBaseTransport = 
     key = os.getenv("GROQ_API_KEY")
     if not key:
         return {**result, "status": "unavailable"}
-    excerpts, result["regions_left_out"] = select_excerpts(files)
+    excerpts, result["regions_left_out"] = select_excerpts(files, flagged=flagged)
     if not excerpts:
         return {**result, "status": "nothing_to_review"}
 

@@ -62,3 +62,6 @@ backend/data/
 
 # Analyser program, downloaded per machine
 tools/
+
+# Trained model files (too large for git; copy to the server separately)
+ai/models/

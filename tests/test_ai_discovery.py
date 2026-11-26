@@ -89,7 +89,7 @@ def test_failures_are_reported_not_hidden(monkeypatch, status, expected):
 def scan(monkeypatch, signed_in, **body):
     called = []
 
-    async def fake(files):
+    async def fake(files, flagged=None):
         called.append(files)
         return {"status": "ok", "findings": []}
 

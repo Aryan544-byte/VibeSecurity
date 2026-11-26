@@ -10,6 +10,7 @@ from urllib.parse import quote
 from scanner.code_analyzer import analyze_api_route
 from scanner.dependencies import check_packages, choose_manifests, parse_manifest
 from scanner.opengrep import analyze_files, superseded
+from scanner import code_model
 from scanner.secret_scanner import scan_for_secrets
 from utils.net_guard import GuardedAsyncClient
 
@@ -130,15 +131,20 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
     findings = [f for f in findings if not (f["location"] in analysed and superseded(f))]
     findings.extend(_finding({**f, "id": f["id"].split(":", 1)[0]}, f["file"]) for f in deep["findings"])
     findings.extend(dependencies["findings"])
+    sources = {path: content for path, content in files if content is not None}
+    model = await asyncio.to_thread(code_model.review, sources)
+    findings.extend(_finding(f, f["file"]) | {"title": f["name"], "id": f["id"]} for f in model["findings"])
     ai = None
     if review:
-        ai = await review({path: content for path, content in files if content is not None})
+        ai = await review(sources, model["flagged"])
         findings.extend(_finding({**f, "id": "ai_suspected"}, f["file"]) | {"title": f["name"], "id": f["id"]}
                         for f in ai["findings"])
     # actively exploited flaws first, then by severity
     findings.sort(key=lambda f: (not f.get("actively_exploited"), -WEIGHTS.get(f["severity"], 0)))
 
-    score = min(sum(WEIGHTS.get(f["severity"], 0) for f in findings), 100)
+    # experimental model hints never change the score
+    score = min(sum(WEIGHTS.get(f["severity"], 0) for f in findings
+                    if not f["id"].startswith("model_hint")), 100)
     level = ("critical" if score >= 75 else "high" if score >= 50 else
              "medium" if score >= 25 else "low" if score else "clean")
     count = lambda severity: sum(1 for f in findings if f["severity"] == severity)
@@ -171,5 +177,6 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
         "exploited_list_available": dependencies["exploited_list_available"],
         "deep_analysis": deep["status"],
         "ai_review": ai["status"] if ai else None,
+        "code_model": model["status"],
         "ci_configured": any(c and "vibesecurity" in c.lower() for _, c in workflow_files),
     }

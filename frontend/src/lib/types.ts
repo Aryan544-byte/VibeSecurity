@@ -42,6 +42,8 @@ export interface ScanResult {
   ci_configured?: boolean;
   deep_analysis?: "ok" | "failed" | "unavailable";
   ai_review?: AiReviewStatus | null;
+  // Our own experimental model; null or absent when it did not apply
+  code_model?: "ok" | "unavailable" | "nothing_to_review" | "failed" | null;
   dependency_check?: "ok" | "partial" | "failed" | "none";
   dependencies_checked?: number;
   dependencies_unchecked?: number;
