@@ -105,6 +105,30 @@ async def scan_package_json_cves(client: httpx.AsyncClient, base_url: str) -> Li
             osv_data = osv_res.json()
             results_list = osv_data.get("results", [])
 
+            # /v1/querybatch returns minimal {id, modified} objects; hydrate advisory details
+            all_ids = sorted({
+                v.get("id", "")
+                for result in results_list
+                for v in result.get("vulns", [])
+                if v.get("id")
+            })[:60]
+
+            advisories: Dict[str, dict] = {}
+            if all_ids:
+                sem = asyncio.Semaphore(8)
+
+                async def _fetch_vuln(vid: str):
+                    async with sem:
+                        try:
+                            r = await client.get(f"https://api.osv.dev/v1/vulns/{vid}", timeout=8.0)
+                            if r.status_code == 200:
+                                return vid, r.json()
+                        except Exception:
+                            pass
+                        return vid, {}
+
+                advisories = dict(await asyncio.gather(*(_fetch_vuln(vid) for vid in all_ids)))
+
             vulnerable_packages = []
             critical_vulns = []
             high_vulns = []
@@ -120,10 +144,11 @@ async def scan_package_json_cves(client: httpx.AsyncClient, base_url: str) -> Li
                 # Analyze severity of each vuln
                 for vuln in vulns:
                     vuln_id = vuln.get("id", "")
-                    severity = _get_osv_severity(vuln)
-                    aliases = vuln.get("aliases", [])
+                    detail = advisories.get(vuln_id) or vuln
+                    severity = _get_osv_severity(detail)
+                    aliases = detail.get("aliases", [])
                     cve_ids = [a for a in aliases if a.startswith("CVE-")]
-                    summary = vuln.get("summary", "No summary available")[:120]
+                    summary = (detail.get("summary") or detail.get("details") or "No summary available")[:120]
 
                     vuln_info = {
                         "package": pkg_name,
@@ -250,27 +275,35 @@ async def scan_package_json_cves(client: httpx.AsyncClient, base_url: str) -> Li
 
 def _get_osv_severity(vuln: dict) -> str:
     """Extract severity from OSV vulnerability object."""
-    # Try CVSS scores
+    db_sev = str(vuln.get("database_specific", {}).get("severity", "")).upper()
+    if db_sev == "CRITICAL":
+        return "critical"
+    if db_sev == "HIGH":
+        return "high"
+    if db_sev in ("MODERATE", "MEDIUM"):
+        return "medium"
+    if db_sev == "LOW":
+        return "low"
+
     for severity_obj in vuln.get("severity", []):
-        score_str = severity_obj.get("score", "")
-        vuln_type = severity_obj.get("type", "")
+        score_str = str(severity_obj.get("score", ""))
+        vuln_type = str(severity_obj.get("type", ""))
         if "CVSS" in vuln_type:
-            # CVSS score string — try to parse
-            cvss_match = re.search(r'CVSS:[\d.]+/.*?/S:.*?(\d\.\d)', score_str)
-            if cvss_match:
-                score = float(cvss_match.group(1))
+            # Handle numeric score if present, or high-impact vector heuristic (/C:H/I:H/A:H)
+            num_match = re.search(r'\b(\d+\.\d+)\b', score_str)
+            if num_match and not score_str.startswith("CVSS:"):
+                score = float(num_match.group(1))
                 if score >= 9.0:
                     return "critical"
-                elif score >= 7.0:
+                if score >= 7.0:
                     return "high"
-                elif score >= 4.0:
+                if score >= 4.0:
                     return "medium"
                 return "low"
-
-    # Try database-specific severity
-    for ref in vuln.get("references", []):
-        if ref.get("type") == "ADVISORY":
-            pass  # Could parse GHSA severity
+            if "/AV:N/AC:L/PR:N/UI:N/" in score_str and "/C:H/I:H/A:H" in score_str:
+                return "critical"
+            if "/C:H/I:H" in score_str or "/C:H/A:H" in score_str:
+                return "high"
 
     return "medium"  # Default
 
@@ -293,11 +326,13 @@ async def scan_s3_buckets(client: httpx.AsyncClient, js_content: str) -> List[Di
     ]
 
     found_buckets = set()
+    bucket_name_re = re.compile(r'^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$')
     for pattern in s3_patterns:
         matches = re.findall(pattern, js_content)
         for m in matches:
-            if len(m) > 3 and '.' not in m or m.endswith('.com') is False:
-                found_buckets.add(m)
+            candidate = m.strip().lower()
+            if bucket_name_re.match(candidate) and not candidate.endswith('.com'):
+                found_buckets.add(candidate)
 
     if not found_buckets:
         return findings
