@@ -235,11 +235,20 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
         logger.info("Step 11/11 — Running AI/ML & Zero-Day Vulnerability Intelligence Engine")
         from api.ai_routes import get_ai_engine
         ai_engine = get_ai_engine()
+        # Only feed unminified/recovered source code or readable scripts into code-level AI rules;
+        # raw minified production bundles still go via js_bundles for obfuscation/entropy checks.
+        readable_parts = list((source_analysis.get("recovered_sources") or {}).values()) + list(
+            (source_analysis.get("readable_scripts") or {}).values()
+        )
+        readable_code = "\n".join(readable_parts)[:150000] if readable_parts else None
+        ai_bundles = [c[:150000] for c in (bundle_data.get("bundle_contents") or []) if c] or (
+            [js_content[:150000]] if js_content else None
+        )
         ai_result = await ai_engine.full_analysis(
-            code=js_content[:150000] if js_content else None,
+            code=readable_code,
             url=url,
             headers=response_headers,
-            js_bundles=[js_content[:150000]] if js_content else None,
+            js_bundles=ai_bundles,
             scan_type="web",
         )
         existing_ids = {f.get("id") for f in all_findings}

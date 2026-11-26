@@ -64,9 +64,12 @@ class VulnAIEngine:
         start = time.time()
         self._total_analyses += 1
 
-        # Combine js_bundles into code if code wasn't explicitly passed
+        # Combine js_bundles into code only for readable (non-minified) code;
+        # minified production JS bundles trigger false positives on bundled React/library internals.
         effective_code = code
-        if not effective_code and js_bundles:
+        if effective_code and scan_type == "web" and self._is_minified_bundle(effective_code):
+            effective_code = None
+        if not effective_code and js_bundles and scan_type != "web":
             effective_code = "\n".join(b for b in js_bundles if isinstance(b, str))[:200000]
 
         context = {
@@ -298,6 +301,15 @@ class VulnAIEngine:
             results["zero_day_detector"] = {"status": "error", "detail": str(exc)}
 
         return results
+
+    @staticmethod
+    def _is_minified_bundle(text: str) -> bool:
+        lines = text.splitlines()
+        if not lines:
+            return False
+        if (len(text) / len(lines)) > 300 or any(len(line) > 4000 for line in lines[:30]):
+            return True
+        return len(text) > 60_000 and ("_reactListening" in text or "__SECRET_INTERNALS_DO_NOT_USE" in text)
 
     @staticmethod
     def _is_own_guess(finding: dict) -> bool:

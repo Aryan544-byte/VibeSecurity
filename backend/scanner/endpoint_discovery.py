@@ -20,10 +20,14 @@ ENDPOINT_PATTERNS = [
     r'["\'`](https?://[^"\'`\s]{4,200}/graphql)["\'`]',
 ]
 
-# Supabase table extraction
+# Supabase table extraction: match either explicit supabase client calls (`supabase.from('t')`)
+# or chained PostgREST queries (`.from('t').select(...)`), avoiding JS built-ins like Array.from / Buffer.from.
 SUPABASE_TABLE_PATTERN = re.compile(
-    r'\.from\s*\(\s*["\'`]([^"\'`\s]{1,60})["\'`]\s*\)',
-    re.IGNORECASE
+    r'(?:supabase\w*\s*\.\s*from\s*\(\s*["\'`]([^"\'`\s]{1,60})["\'`]\s*\)'
+    r'|\b(?!(?:Array|Buffer|Object|Set|Map|String|Uint8Array|Int32Array|URL)\b)'
+    r'[A-Za-z_$][\w$]*\s*\.\s*from\s*\(\s*["\'`]([^"\'`\s]{1,60})["\'`]\s*\)\s*\.\s*'
+    r'(?:select|insert|update|upsert|delete)\s*\()',
+    re.IGNORECASE,
 )
 
 
@@ -49,10 +53,10 @@ def discover_endpoints(js_content: str) -> Dict[str, Any]:
         except re.error:
             continue
 
-    # Extract Supabase table names
-    table_matches = SUPABASE_TABLE_PATTERN.findall(js_content)
-    for table in table_matches:
-        if table not in seen_tables and _is_valid_table_name(table):
+    # Extract Supabase table names (skip educational doc/example strings embedded in bundles)
+    for m in SUPABASE_TABLE_PATTERN.finditer(js_content):
+        table = m.group(1) or m.group(2)
+        if table and table not in seen_tables and _is_valid_table_name(table) and not _in_doc_sample(js_content, m.start()):
             seen_tables.add(table)
             supabase_tables.append(table)
 
@@ -91,6 +95,12 @@ def _is_valid_endpoint(endpoint: str) -> bool:
         if skip in endpoint:
             return False
     return True
+
+
+def _in_doc_sample(text: str, pos: int) -> bool:
+    """True when the match sits inside an embedded code-example/remediation string in a bundle."""
+    ctx = text[max(0, pos - 350):min(len(text), pos + 150)]
+    return any(marker in ctx for marker in ("// SAFE:", "// WRONG:", "suggestedFix", "CWE-89", "CWE-312", "req.query.id"))
 
 
 def _is_valid_table_name(name: str) -> bool:

@@ -1,11 +1,47 @@
 import asyncio
-import httpx
-from utils.net_guard import GuardedAsyncClient
-from typing import List, Dict, Any
+import re
+from difflib import SequenceMatcher
+from typing import List, Dict, Any, Optional
 from urllib.parse import urlparse, urljoin
+
+import httpx
+
 from utils.logger import get_logger
+from utils.net_guard import GuardedAsyncClient
 
 logger = get_logger(__name__)
+
+_UNSET = object()
+
+
+async def _get_spa_baseline(client: httpx.AsyncClient, base_url: str) -> Optional[str]:
+    """Fetch a nonexistent route once to fingerprint SPA 200-OK index.html fallbacks."""
+    try:
+        res = await client.get(
+            urljoin(base_url, "/__vibeguard_spa_baseline_check__"),
+            follow_redirects=False,
+        )
+        if res.status_code == 200:
+            lower = res.text.lower()
+            if "<html" in lower and len(lower) >= 20:
+                return lower
+    except Exception:
+        pass
+    return None
+
+
+def _is_spa_fallback(content_lower: str, spa_baseline_lower: Optional[str]) -> bool:
+    """Return True when HTML content matches the unknown-route SPA fallback shell."""
+    if not spa_baseline_lower or "<html" not in content_lower:
+        return False
+    norm_a = re.sub(r"\s+", " ", content_lower).strip()
+    norm_b = re.sub(r"\s+", " ", spa_baseline_lower).strip()
+    if norm_a == norm_b:
+        return True
+    if abs(len(norm_a) - len(norm_b)) <= max(120, int(0.05 * max(len(norm_b), 1))):
+        matcher = SequenceMatcher(None, norm_a[:4000], norm_b[:4000])
+        return matcher.quick_ratio() >= 0.92 and matcher.ratio() >= 0.92
+    return False
 
 async def run_passive_probes(base_url: str, bundle_urls: List[str]) -> List[Dict[str, Any]]:
     """Checks that only load the home page and its own scripts."""
@@ -30,6 +66,9 @@ async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: Li
     findings = []
     
     async with GuardedAsyncClient(timeout=5.0, verify=False) as client:
+        # Fingerprint SPA fallback HTML once so /admin, /docs, /health probes ignore index.html copies
+        spa_baseline = await _get_spa_baseline(client, base_url)
+
         # 1. Source map checking
         source_map_tasks = [probe_source_map(client, url) for url in bundle_urls]
         
@@ -53,13 +92,13 @@ async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: Li
         robots_task = [probe_robots_txt(client, base_url)]
 
         # 6. NEW: Admin panel exposure
-        admin_task = [probe_admin_panels(client, base_url)]
+        admin_task = [probe_admin_panels(client, base_url, spa_baseline=spa_baseline)]
 
         # 7. NEW: Swagger / OpenAPI docs exposed
-        swagger_task = [probe_swagger_docs(client, base_url)]
+        swagger_task = [probe_swagger_docs(client, base_url, spa_baseline=spa_baseline)]
 
         # 8. NEW: Debug endpoints
-        debug_task = [probe_debug_endpoints(client, base_url)]
+        debug_task = [probe_debug_endpoints(client, base_url, spa_baseline=spa_baseline)]
 
         # 9. NEW: .git directory exposed
         git_task = [probe_git_directory(client, base_url)]
@@ -116,31 +155,44 @@ async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: Li
 
 # ── FINAL BATCH NEW PROBES ────────────────────────────────────────────────────
 
+def _version_tuple(version_str: str) -> tuple:
+    try:
+        return tuple(int(p) for p in version_str.split("."))
+    except ValueError:
+        return ()
+
+
 async def probe_js_library_versions(client: httpx.AsyncClient, bundle_urls: List[str]) -> Dict[str, Any]:
     """Detect known vulnerable JS library versions in bundle content."""
-    # Known vulnerable version patterns: library name → (regex for version, min safe version label)
+    # Known vulnerable version patterns: library name -> (regex for version, min_safe_tuple or None, min safe label)
     VULNERABLE_LIBS = [
-        ("jQuery",      r'jquery[/\s@v]*([12]\.\d+\.\d+)',       "3.x"),
-        ("lodash",      r'lodash[/\s@v]*([34]\.\d+\.\d+)',        "4.17.21"),
-        ("moment",      r'moment[/\s@v]*(2\.\d+\.\d+)',           "N/A (deprecated)"),
-        ("angularjs",   r'angular[/\s@v]*(1\.\d+\.\d+)',          "2+"),
-        ("bootstrap",   r'bootstrap[/\s@v]*([23]\.\d+\.\d+)',     "5.x"),
-        ("handlebars",  r'handlebars[/\s@v]*(4\.0\.[0-6])',       "4.7.7"),
-        ("marked",      r'marked[/\s@v]*(0\.[3-7]\.\d+)',         "4.x"),
-        ("axios",       r'axios[/\s@v]*(0\.[1-9]\.\d+)',          "1.x"),
+        ("jQuery",      r'jquery[/@\s:-]+v?([12]\.\d+\.\d+)',       None,        "3.x"),
+        ("lodash",      r'lodash[/@\s:-]+v?([34]\.\d+\.\d+)',       (4, 17, 21), "4.17.21"),
+        ("moment",      r'moment[/@\s:-]+v?(2\.\d+\.\d+)',          None,        "N/A (deprecated)"),
+        ("angularjs",   r'angular[/@\s:-]+v?(1\.\d+\.\d+)',         None,        "2+"),
+        ("bootstrap",   r'bootstrap[/@\s:-]+v?([23]\.\d+\.\d+)',    None,        "5.x"),
+        ("handlebars",  r'handlebars[/@\s:-]+v?(4\.0\.[0-6])',      None,        "4.7.7"),
+        ("marked",      r'marked[/@\s:-]+v?(0\.[3-7]\.\d+)',        None,        "4.x"),
+        ("axios",       r'axios[/@\s:-]+v?(0\.[1-9]\.\d+)',         None,        "1.x"),
     ]
     found = []
+    seen_libs = set()
     for bundle_url in bundle_urls[:3]:  # Limit to first 3 bundles
         try:
             res = await client.get(bundle_url, follow_redirects=True)
             if res.status_code != 200:
                 continue
             content = res.text[:50000]  # First 50KB
-            for lib_name, pattern, safe_version in VULNERABLE_LIBS:
+            for lib_name, pattern, min_safe, _safe_label in VULNERABLE_LIBS:
                 match = re.search(pattern, content, re.IGNORECASE)
                 if match:
                     version = match.group(1)
-                    found.append(f"{lib_name} v{version}")
+                    if min_safe and _version_tuple(version) >= min_safe:
+                        continue
+                    label = f"{lib_name} v{version}"
+                    if label not in seen_libs:
+                        seen_libs.add(label)
+                        found.append(label)
         except Exception:
             pass
 
@@ -521,8 +573,14 @@ async def probe_robots_txt(client: httpx.AsyncClient, base_url: str) -> Dict[str
     return None
 
 
-async def probe_admin_panels(client: httpx.AsyncClient, base_url: str) -> List[Dict[str, Any]]:
+async def probe_admin_panels(
+    client: httpx.AsyncClient,
+    base_url: str,
+    spa_baseline: Any = _UNSET,
+) -> List[Dict[str, Any]]:
     """Check if admin panels are accessible without authentication."""
+    if spa_baseline is _UNSET:
+        spa_baseline = await _get_spa_baseline(client, base_url)
     admin_paths = [
         "/admin", "/admin/", "/admin/login",
         "/wp-admin", "/wp-admin/",
@@ -541,7 +599,8 @@ async def probe_admin_panels(client: httpx.AsyncClient, base_url: str) -> List[D
             # We only care if they return a page (not redirect to login)
             if res.status_code == 200:
                 content = res.text.lower()
-                # Avoid false positives from SPA fallback (index.html redirect)
+                if _is_spa_fallback(content, spa_baseline):
+                    continue
                 if "<html" in content and ("admin" in content or "dashboard" in content or "manage" in content or "panel" in content):
                     findings.append({
                         "id": f"admin_panel_open_{path.strip('/').replace('/', '_')}",
@@ -567,8 +626,14 @@ async def probe_admin_panels(client: httpx.AsyncClient, base_url: str) -> List[D
     return findings
 
 
-async def probe_swagger_docs(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+async def probe_swagger_docs(
+    client: httpx.AsyncClient,
+    base_url: str,
+    spa_baseline: Any = _UNSET,
+) -> Dict[str, Any]:
     """Check if Swagger/OpenAPI API documentation is publicly accessible in production."""
+    if spa_baseline is _UNSET:
+        spa_baseline = await _get_spa_baseline(client, base_url)
     swagger_paths = [
         "/swagger.json", "/openapi.json",
         "/api-docs", "/api-docs/",
@@ -582,14 +647,21 @@ async def probe_swagger_docs(client: httpx.AsyncClient, base_url: str) -> Dict[s
             res = await client.get(url, follow_redirects=True)
             if res.status_code == 200:
                 content = res.text.lower()
-                is_swagger = (
-                    "swagger" in content or
-                    "openapi" in content or
-                    '"paths"' in content or
-                    "swaggerui" in content or
-                    "api documentation" in content
+                if _is_spa_fallback(content, spa_baseline):
+                    continue
+                ctype = res.headers.get("content-type", "").lower()
+                is_spec_doc = (
+                    ("json" in ctype or "yaml" in ctype or path.endswith(".json"))
+                    and ('"openapi"' in content or '"swagger"' in content or "openapi:" in content or "swagger:" in content)
+                    and ('"paths"' in content or "paths:" in content)
                 )
-                if is_swagger:
+                is_swagger_ui = (
+                    "swagger-ui" in content
+                    or "swaggeruibundle" in content
+                    or "redoc.standalone" in content
+                    or "<redoc" in content
+                )
+                if is_spec_doc or is_swagger_ui:
                     return {
                         "id": "swagger_docs_exposed",
                         "title": f"API Documentation Publicly Exposed: {path}",
@@ -615,8 +687,14 @@ async def probe_swagger_docs(client: httpx.AsyncClient, base_url: str) -> Dict[s
     return None
 
 
-async def probe_debug_endpoints(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
+async def probe_debug_endpoints(
+    client: httpx.AsyncClient,
+    base_url: str,
+    spa_baseline: Any = _UNSET,
+) -> Dict[str, Any]:
     """Check for exposed debug and diagnostic endpoints."""
+    if spa_baseline is _UNSET:
+        spa_baseline = await _get_spa_baseline(client, base_url)
     debug_paths = [
         "/phpinfo.php", "/info.php",
         "/server-status", "/server-info",
@@ -635,18 +713,22 @@ async def probe_debug_endpoints(client: httpx.AsyncClient, base_url: str) -> Dic
             res = await client.get(url, follow_redirects=True)
             if res.status_code == 200:
                 content = res.text.lower()
-                # Avoid SPA fallback false positives
-                if len(content) < 20:
+                if len(content) < 20 or _is_spa_fallback(content, spa_baseline):
                     continue
 
+                is_html = "<html" in content
                 is_debug = (
-                    "php version" in content or
-                    "server software" in content or
-                    "environment" in content and "path" in content or
-                    "beans" in content or
-                    "classpath" in content or
-                    "stacktrace" in content or
-                    ("heap" in content and "memory" in content)
+                    "phpinfo()" in content
+                    or ("php version" in content and "configuration" in content)
+                    or ("apache server status" in content)
+                    or ("server software" in content and ("server_addr" in content or "php" in content or not is_html))
+                    or ('"propertysources"' in content)
+                    or ('"beans"' in content and ('"contexts"' in content or '"scope"' in content))
+                    or ("classpath" in content and ("java.class.path" in content or not is_html))
+                    or ("environment" in content and "path" in content and not is_html)
+                    or ("stacktrace" in content or "traceback (most recent call last)" in content)
+                    or ("cmdline" in content and "memstats" in content)
+                    or ("heap" in content and "memory" in content and (not is_html or "actuator" in path or "debug" in path))
                 )
 
                 severity = "critical" if path in high_risk else "medium"
@@ -766,17 +848,26 @@ async def probe_cookie_security(client: httpx.AsyncClient, base_url: str) -> Lis
         for cookie in cookies:
             cookie_lower = cookie.lower()
             name = cookie.split("=")[0].strip()
+            name_lower = name.lower()
+
+            # Skip obvious non-secret UI/preference cookies even if they contain "user"
+            if any(pref in name_lower for pref in (
+                "theme", "lang", "locale", "pref", "consent", "timezone", "currency", "dismiss", "onboarding"
+            )):
+                continue
 
             # Only flag session-like cookies
             is_session_cookie = any(
-                kw in name.lower()
+                kw in name_lower
                 for kw in ["session", "token", "auth", "sid", "user", "jwt", "access", "refresh"]
             )
             if not is_session_cookie:
                 continue
 
+            is_csrf_cookie = "csrf" in name_lower or "xsrf" in name_lower
             missing_flags = []
-            if "httponly" not in cookie_lower:
+            # Double-submit CSRF cookies are intentionally readable by browser JS
+            if not is_csrf_cookie and "httponly" not in cookie_lower:
                 missing_flags.append("HttpOnly")
             if "secure" not in cookie_lower and base_url.startswith("https"):
                 missing_flags.append("Secure")

@@ -6,7 +6,7 @@ SECRET_PATTERNS = [
     {
         "id": "openai_secret_key",
         "name": "OpenAI API Key",
-        "pattern": r'sk-[a-zA-Z0-9]{20,60}',
+        "pattern": r'(?<![A-Za-z0-9_-])sk-(?=[a-zA-Z0-9]*[A-Za-z])(?=[a-zA-Z0-9]*\d)[a-zA-Z0-9]{20,60}(?![A-Za-z0-9_-])',
         "severity": "critical",
         "category": "Exposed API Key",
         "technical": "OpenAI secret key found in public JS bundle. Pattern: sk-***",
@@ -150,7 +150,7 @@ SECRET_PATTERNS = [
     {
         "id": "mailgun_key",
         "name": "Mailgun API Key",
-        "pattern": r'key-[a-zA-Z0-9]{32}',
+        "pattern": r'(?<![A-Za-z0-9_-])key-[a-zA-Z0-9]{32}(?![A-Za-z0-9_-])',
         "severity": "high",
         "category": "Exposed API Key",
         "technical": "Mailgun API key pattern detected in bundle.",
@@ -159,7 +159,7 @@ SECRET_PATTERNS = [
     {
         "id": "twilio_key",
         "name": "Twilio API Key / Auth Token",
-        "pattern": r'SK[a-f0-9]{32}',
+        "pattern": r'(?<![A-Za-z0-9_-])SK[a-f0-9]{32}(?![A-Za-z0-9_-])',
         "severity": "high",
         "category": "Exposed API Key",
         "technical": "Twilio API key detected in bundle.",
@@ -262,18 +262,26 @@ def scan_for_secrets(content: str, source_file: str = "bundle") -> List[Dict[str
             for match in matches:
                 matched_text = match.group(0)
                 
-                # Differentiate Supabase anon vs service_role keys
+                # Differentiate Supabase service_role JWTs from anon keys and unrelated HS256 JWTs
                 if pattern_def["id"] == "supabase_service_key":
                     parts = matched_text.split('.')
-                    if len(parts) == 3:
-                        try:
-                            payload_b64 = parts[1]
-                            payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
-                            payload_json = json.loads(base64.urlsafe_b64decode(payload_b64).decode('utf-8'))
-                            if payload_json.get("role") == "anon":
-                                continue  # anon keys are safe to expose
-                        except Exception:
-                            pass
+                    if len(parts) != 3:
+                        continue
+                    try:
+                        payload_b64 = parts[1]
+                        payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
+                        payload_json = json.loads(base64.urlsafe_b64decode(payload_b64).decode('utf-8'))
+                        role = str(payload_json.get("role", "")).lower()
+                        issuer = str(payload_json.get("iss", "")).lower()
+                        if role == "anon":
+                            continue  # anon keys are safe to expose
+                        is_supabase_privileged = role in ("service_role", "supabase_admin") or (
+                            "supabase" in issuer and role != "authenticated"
+                        )
+                        if not is_supabase_privileged:
+                            continue  # Not a privileged Supabase key (e.g. demo or unrelated HS256 JWT)
+                    except Exception:
+                        continue
 
                 # Deduplicate — same pattern + same first 8 chars
                 dedup_key = f"{pattern_def['id']}:{matched_text[:8]}"
