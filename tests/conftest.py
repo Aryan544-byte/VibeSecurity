@@ -12,3 +12,6 @@ for name in ("RESEND_API_KEY", "GROQ_API_KEY", "LEMON_SQUEEZY_API_KEY",
              "SUPABASE_SERVICE_ROLE_KEY", "VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY",
              "AI_ADMIN_TOKEN", "ALLOW_PRIVATE_SCAN_TARGETS"):
     os.environ[name] = ""
+
+# Tests do not load the real trained model; its own tests replace it
+os.environ["CODE_MODEL_ENABLED"] = "0"

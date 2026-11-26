@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Depends
@@ -5,7 +6,8 @@ from pydantic import BaseModel, Field
 from api.limiter import rate_limit_scan, rate_limit_email
 from scanner.repo_scanner import RepoScanError, scan_repo
 from scanner.opengrep import analyze_files, is_supported_code, superseded
-from scanner.ai_discovery import discover
+from scanner.ai_discovery import discover, redact_text
+from scanner import code_model
 from api.auth import get_user_plan, require_user
 from api.ownership import audit_active_scan, find_proof
 from api.schemas import ScanRequest, ScanResponse, CodeScanRequest
@@ -51,13 +53,13 @@ async def run_authorised_scan(request: Request, url: str) -> dict:
     return await run_url_scan(url, active=bool(method))
 
 
-async def run_ai_review(request: Request, files: dict) -> dict:
+async def run_ai_review(request: Request, files: dict, flagged: list = None) -> dict:
     """Only on request, and only for a signed-in user: code leaves this server."""
     try:
         await require_user(request)
     except HTTPException:
         return {"status": "sign_in_required", "findings": []}
-    return await discover(files)
+    return await discover(files, flagged=flagged)
 
 
 @router.post("/scan/url", response_model=ScanResponse, dependencies=[Depends(get_user_plan), Depends(rate_limit_scan)])
@@ -108,6 +110,7 @@ async def scan_code(request: Request, payload: CodeScanRequest):
     start_time = time.monotonic()
     all_findings = []
     analyser_read_code = False
+    model = None
 
     if payload.rls_sql:
         findings = analyze_rls_policies(payload.rls_sql)
@@ -176,12 +179,26 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         except Exception as ai_exc:
             logger.warning(f"AI code scan step skipped: {ai_exc}")
 
+    flagged = []
+    if payload.api_route_code and is_supported_code(payload.api_route_code):
+        # Pasted code has no file name: Python if it parses as Python
+        try:
+            ast.parse(payload.api_route_code)
+            name = "code.py"
+        except (SyntaxError, ValueError, RecursionError):
+            name = "code.ts"
+        model = await asyncio.to_thread(code_model.review, {name: payload.api_route_code})
+        for finding in model["findings"]:
+            all_findings.append({**finding, "evidence": redact_text(finding["evidence"])})
+        # the AI review calls this file "code"
+        flagged = [{**f, "file": "code"} for f in model["flagged"]]
+
     review = None
     if payload.ai_review:
         files = {name: text for name, text in (
             ("code", payload.api_route_code), ("schema.sql", payload.schema_sql),
             ("policies.sql", payload.rls_sql), ("firebase.rules", payload.firebase_rules)) if text}
-        review = await run_ai_review(request, files)
+        review = await run_ai_review(request, files, flagged)
         all_findings.extend(review["findings"])
 
     risk_score = _calculate_score(all_findings)
@@ -216,11 +233,14 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         "js_bundles_scanned": 0,
         "endpoints_discovered": 0,
         "ai_review": review["status"] if review else None,
+        "code_model": model["status"] if model else None,
     }
 
 
 def _calculate_score(findings):
     weights = {"critical": 25, "high": 15, "medium": 8, "low": 3, "info": 1}
+    # experimental model hints never change the score
+    findings = [f for f in findings if not str(f.get("id", "")).startswith("model_hint")]
     return min(sum(weights.get(f.get("severity", "info"), 0) for f in findings), 100)
 
 
@@ -298,8 +318,8 @@ async def scan_repository(request: Request, payload: RepoScanRequest):
     try:
         review = None
         if payload.ai_review:
-            async def review(files):
-                return await run_ai_review(request, files)
+            async def review(files, flagged):
+                return await run_ai_review(request, files, flagged)
         return await scan_repo(payload.repo, review=review)
     except RepoScanError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
