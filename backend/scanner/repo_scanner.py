@@ -9,8 +9,12 @@ from urllib.parse import quote
 
 from scanner.code_analyzer import analyze_api_route
 from scanner.dependencies import check_packages, choose_manifests, parse_manifest
+from scanner.env_analyzer import analyze_env_names
+from scanner.firebase_analyzer import analyze_firebase_rules
 from scanner.opengrep import analyze_files, superseded
 from scanner import code_model
+from scanner.rls_analyzer import analyze_rls_policies
+from scanner.schema_analyzer import analyze_schema
 from scanner.secret_scanner import scan_for_secrets
 from utils.net_guard import GuardedAsyncClient
 
@@ -18,12 +22,23 @@ REPO_PATTERN = re.compile(
     r"^(?:https?://(?:www\.)?github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$"
 )
 EXTENSIONS = (".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".cjs")
+CONFIG_EXTENSIONS = (".sql", ".rules")
 SKIP_DIRS = {"node_modules", ".git", ".next", "dist", "build", "venv", ".venv", "vendor", "coverage"}
 MAX_FILES = 60
+MAX_CONFIG_FILES = 10
 MAX_FILE_BYTES = 200_000
 MAX_MANIFESTS = 10
 MAX_MANIFEST_BYTES = 5_000_000
 WEIGHTS = {"critical": 25, "high": 15, "medium": 8, "low": 3, "info": 1}
+
+
+def _file_priority(path: str) -> tuple:
+    """Prefer API routes, auth, middleware, backend and server files when truncating at MAX_FILES."""
+    lower = path.lower()
+    risky_dirs = ("/api/", "api/", "/routes", "routes/", "/server", "server/", "/auth", "auth/", "middleware", "/db", "supabase", "backend")
+    has_risky = any(token in lower for token in risky_dirs)
+    is_ui_noise = any(token in lower for token in ("/components/ui/", "/test/", "/tests/", "__tests__", ".test.", ".spec."))
+    return (0 if has_risky else (2 if is_ui_noise else 1), path.count("/"), path)
 
 
 class RepoScanError(Exception):
@@ -61,6 +76,22 @@ def analyze_file(path: str, content: str) -> List[Dict[str, Any]]:
     return [_finding(f, path) for f in raw]
 
 
+def analyze_config_file(path: str, content: str) -> List[Dict[str, Any]]:
+    """Run SQL schema/RLS, Firebase rules, env, and secret checks on non-JS/PY repo config files."""
+    lower = path.lower()
+    raw: List[Dict[str, Any]] = []
+    if lower.endswith(".sql"):
+        raw.extend(f for f in analyze_schema(content) if f.get("id") != "schema_looks_ok")
+        if "create policy" in content.lower():
+            raw.extend(f for f in analyze_rls_policies(content) if f.get("id") != "rls_looks_ok")
+    elif lower.endswith(".rules"):
+        raw.extend(f for f in analyze_firebase_rules(content) if f.get("id") != "firebase_looks_ok")
+    elif ".env" in lower.rsplit("/", 1)[-1]:
+        raw.extend(f for f in analyze_env_names(content) if f.get("id") != "env_looks_ok")
+    raw.extend(scan_for_secrets(content, path))
+    return [_finding(f, path) for f in raw]
+
+
 async def scan_repo(value: str, review=None) -> Dict[str, Any]:
     owner, name = parse_repo(value)
     started = time.monotonic()
@@ -81,9 +112,22 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
 
         tree = res.json()
         blobs = [e for e in tree.get("tree", []) if e.get("type") == "blob"]
-        code = [
+        code = sorted(
+            [
+                e["path"] for e in blobs
+                if e["path"].endswith(EXTENSIONS)
+                and not SKIP_DIRS.intersection(e["path"].split("/")[:-1])
+                and e.get("size", 0) <= MAX_FILE_BYTES
+            ],
+            key=_file_priority,
+        )
+        config_files = [
             e["path"] for e in blobs
-            if e["path"].endswith(EXTENSIONS)
+            if (
+                e["path"].endswith(CONFIG_EXTENSIONS)
+                or e["path"].rsplit("/", 1)[-1].startswith(".env")
+            )
+            and not e["path"].endswith((".env.example", ".env.template"))
             and not SKIP_DIRS.intersection(e["path"].split("/")[:-1])
             and e.get("size", 0) <= MAX_FILE_BYTES
         ]
@@ -105,6 +149,7 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
                 return path, r.text if r.status_code == 200 else None
 
         files = await asyncio.gather(*(fetch(p) for p in code[:MAX_FILES]))
+        extra_config_files = await asyncio.gather(*(fetch(p) for p in config_files[:MAX_CONFIG_FILES]))
         workflow_files = await asyncio.gather(*(fetch(p) for p in workflows[:20]))
         manifest_files = await asyncio.gather(*(fetch(p) for p in manifests[:MAX_MANIFESTS]))
 
@@ -125,6 +170,10 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
         if content is not None:
             scanned += 1
             findings.extend(analyze_file(path, content))
+    for path, content in extra_config_files:
+        if content is not None:
+            scanned += 1
+            findings.extend(analyze_config_file(path, content))
     # Parser-based analysis of the same files, in a thread as it is a subprocess
     deep = await asyncio.to_thread(analyze_files, {p: c for p, c in files if c is not None})
     analysed = deep.get("analysed", set())

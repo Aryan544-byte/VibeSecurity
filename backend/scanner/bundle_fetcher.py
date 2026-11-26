@@ -18,6 +18,9 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
         "js_content": "",
         "html_content": "",
         "bundle_urls": [],
+        "bundle_contents": [],   # individual downloaded bundle strings
+        "bundle_files": {},      # {bundle_url: content}
+        "inline_scripts": [],    # inline <script> blocks extracted from HTML
         "network_requests": [],
         "response_headers": {},
         "final_url": url,
@@ -77,18 +80,26 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
             # Store all intercepted requests
             result["network_requests"] = intercepted_requests
 
-            # Get page HTML to find JS bundle URLs
+            # Get page HTML to find JS bundle URLs and inline scripts
             html_content = await page.content()
             result["html_content"] = html_content[:500_000]  # for passive, read-only HTML checks
 
-            # Extract JS bundle URLs from HTML
-            js_urls = extract_js_urls(html_content, url)
+            # Extract inline <script> blocks (non-src scripts with executable JS, skip ld+json)
+            inline_scripts = extract_inline_scripts(html_content)
+            result["inline_scripts"] = inline_scripts
+
+            # Extract JS bundle URLs from HTML (using final page URL so relative paths resolve right)
+            effective_url = result["final_url"] or url
+            js_urls = extract_js_urls(html_content, effective_url)
             result["bundle_urls"] = js_urls
 
-            logger.info(f"Found {len(js_urls)} JS bundle files")
+            logger.info(f"Found {len(js_urls)} JS bundle files and {len(inline_scripts)} inline scripts")
 
             # Download each JS bundle
             all_js_content = []
+            for idx, inline_js in enumerate(inline_scripts):
+                all_js_content.append(f"\n\n/* === Inline Script #{idx + 1} === */\n\n{inline_js}")
+
             for js_url in js_urls[:20]:  # Cap at 20 bundles
                 try:
                     js_response = await page.goto(js_url, timeout=10000)
@@ -96,6 +107,8 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
                         content = await js_response.text()
                         # Skip tiny files under 1KB — likely not interesting
                         if len(content) > 1000:
+                            result["bundle_contents"].append(content)
+                            result["bundle_files"][js_url] = content
                             all_js_content.append(f"\n\n/* === Bundle: {js_url} === */\n\n{content}")
                             logger.info(f"Downloaded bundle: {js_url} ({len(content)} chars)")
                 except Exception as e:
@@ -117,37 +130,50 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
     return result
 
 
+def extract_inline_scripts(html: str) -> List[str]:
+    """Extract non-empty inline <script> blocks (excluding JSON-LD / non-JS types)."""
+    scripts = []
+    pattern = re.compile(r'<script([^>]*)>([\s\S]*?)</script>', re.IGNORECASE)
+    for attrs, body in pattern.findall(html):
+        if re.search(r'\bsrc\s*=', attrs, re.IGNORECASE):
+            continue
+        type_match = re.search(r'\btype\s*=\s*["\']([^"\']+)["\']', attrs, re.IGNORECASE)
+        if type_match:
+            stype = type_match.group(1).lower()
+            if stype not in ("text/javascript", "application/javascript", "module"):
+                continue
+        text = body.strip()
+        if len(text) >= 40:
+            scripts.append(text[:100_000])
+    return scripts[:15]
+
+
 def extract_js_urls(html: str, base_url: str) -> List[str]:
     """Extract all JS file URLs from HTML source."""
+    from urllib.parse import urljoin
     urls = []
 
     # Match <script src="..."> tags
     script_pattern = re.compile(
-        r'<script[^>]+src=["\']([^"\']+\.js[^"\']*)["\']',
+        r'<script[^>]+src=["\']([^"\']+\.m?js(?:\?[^"\']*)?)["\']',
+        re.IGNORECASE
+    )
+    # Also match <link rel="modulepreload" href="...js"> (Vite / ES module chunks)
+    preload_pattern = re.compile(
+        r'<link[^>]+rel=["\']modulepreload["\'][^>]+href=["\']([^"\']+\.m?js(?:\?[^"\']*)?)["\']',
         re.IGNORECASE
     )
 
-    matches = script_pattern.findall(html)
+    matches = script_pattern.findall(html) + preload_pattern.findall(html)
 
     for match in matches:
-        if match.startswith("http"):
-            urls.append(match)
-        elif match.startswith("//"):
-            urls.append("https:" + match)
-        elif match.startswith("/"):
-            # Relative URL — prepend base domain
-            from urllib.parse import urlparse
-            parsed = urlparse(base_url)
-            urls.append(f"{parsed.scheme}://{parsed.netloc}{match}")
-        else:
-            urls.append(f"{base_url.rstrip('/')}/{match}")
+        urls.append(urljoin(base_url, match))
 
     # Also match Next.js chunk patterns in HTML
     chunk_pattern = re.compile(r'"([^"]+/_next/static/chunks/[^"]+\.js)"')
     chunk_matches = chunk_pattern.findall(html)
     for match in chunk_matches:
-        if match.startswith("http"):
-            urls.append(match)
+        urls.append(urljoin(base_url, match))
 
     # Deduplicate while preserving order
     seen = set()

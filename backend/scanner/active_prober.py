@@ -34,7 +34,13 @@ async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: Li
         source_map_tasks = [probe_source_map(client, url) for url in bundle_urls]
         
         # 2. Common path fuzzing
-        common_paths = ['/.env', '/.git/config', '/.next/build-manifest.json', '/package.json', '/docker-compose.yml', '/.aws/credentials']
+        common_paths = [
+            '/.env', '/.env.local', '/.env.production',
+            '/.git/config', '/.next/build-manifest.json', '/package.json',
+            '/docker-compose.yml', '/.aws/credentials',
+            '/backup.sql', '/dump.sql', '/firebase.json', '/firestore.rules',
+            '/supabase/config.toml', '/.DS_Store',
+        ]
         path_tasks = [probe_common_path(client, base_url, path) for path in common_paths]
         
         # 3. CORS Reflection
@@ -342,9 +348,10 @@ async def probe_preview_deployments(base_url: str) -> Dict[str, Any]:
     return None
 
 async def probe_source_map(client: httpx.AsyncClient, bundle_url: str) -> Dict[str, Any]:
-    if not bundle_url.endswith('.js'):
+    parsed = urlparse(bundle_url)
+    if not parsed.path.endswith('.js'):
         return None
-    map_url = f"{bundle_url}.map"
+    map_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}.map"
     try:
         res = await client.head(map_url, follow_redirects=True)
         if res.status_code == 200 and 'application/json' in res.headers.get('content-type', '').lower():
@@ -370,21 +377,35 @@ async def probe_common_path(client: httpx.AsyncClient, base_url: str, path: str)
         res = await client.get(url, follow_redirects=True)
         if res.status_code == 200:
             content = res.text.lower()
-            
+
             # Vite dev server often returns the index.html for unknown paths (SPA fallback)
             if ('<html' in content) or len(content) < 5:
                 return None
-                
+
             is_sensitive = False
             if 'package.json' in path and ('"dependencies"' in content or '"version"' in content):
                 is_sensitive = True
-            elif '.env' in path and ('=' in content and ('key' in content or 'password' in content or 'secret' in content or 'token' in content)):
+            elif '.env' in path and ('=' in content and ('key' in content or 'password' in content or 'secret' in content or 'token' in content or 'url' in content)):
                 is_sensitive = True
             elif '.git' in path and ('[core]' in content or 'repositoryformatversion' in content):
                 is_sensitive = True
             elif '.aws' in path and ('[default]' in content or 'aws_access_key_id' in content):
                 is_sensitive = True
-                
+            elif 'docker-compose' in path and ('services:' in content and ('image:' in content or 'build:' in content or 'environment:' in content)):
+                is_sensitive = True
+            elif 'build-manifest.json' in path and ('"pages"' in content or '"sortedpages"' in content):
+                is_sensitive = True
+            elif path.endswith('.sql') and ('create table' in content or 'insert into' in content or 'pg_dump' in content):
+                is_sensitive = True
+            elif 'firestore.rules' in path and ('rules_version' in content or 'allow read' in content):
+                is_sensitive = True
+            elif 'firebase.json' in path and ('"hosting"' in content or '"firestore"' in content):
+                is_sensitive = True
+            elif 'supabase/config.toml' in path and ('project_id' in content or '[api]' in content):
+                is_sensitive = True
+            elif '.ds_store' in path.lower() and res.content.startswith(b'\x00\x00\x00\x01Bud1'):
+                is_sensitive = True
+
             if is_sensitive:
                 return {
                     "id": "common_path_exposure",

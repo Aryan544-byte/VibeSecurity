@@ -13,6 +13,7 @@ from scanner.active_prober import run_active_probes, run_passive_probes
 from scanner.cloud_storage_tester import audit_cloud_storage
 from scanner.vulnerability_scanner import run_passive_checks, run_vulnerability_scans
 from scanner.sca_scanner import run_sca_scan
+from scanner.js_source_analyzer import run_website_source_analysis
 from scanner import verification
 from scanner.ai_discovery import redact_text
 from utils.logger import get_logger
@@ -72,6 +73,26 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
             location=f.get("location"),
             evidence=f.get("evidence"),
         ))
+
+    # ── Step 2.5: Deep Source-Code & HTML/Source-Map Analysis ─────────────────
+    logger.info("Step 2.5 — Running deep website source-code analysis (HTML, JS, inline & exposed source maps)")
+    source_analysis = await run_website_source_analysis(url, bundle_data, active=active)
+    existing_ids = {f.get("id") for f in all_findings}
+    for f in source_analysis.get("findings", []):
+        if f.get("id") not in existing_ids:
+            all_findings.append(_format_finding(
+                id=f["id"],
+                title=f["title"],
+                severity=f["severity"],
+                category=f["category"],
+                technical=f["technical_detail"],
+                business=f["business_impact"],
+                location=f.get("location"),
+                evidence=f.get("evidence"),
+                fix_available=f.get("fix_available", False),
+                fix_code=f.get("fix_code"),
+            ))
+            existing_ids.add(f.get("id"))
 
     # ── Step 3: Audit HTTP headers ────────────────────────────────────────────
     logger.info("Step 3/6 — Auditing HTTP headers")
@@ -188,6 +209,8 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
             business=f["business_impact"],
             location=f.get("location"),
             evidence=f.get("evidence"),
+            fix_available=f.get("fix_available", False),
+            fix_code=f.get("fix_code"),
         ))
 
     # ── Step 10: SCA — Package CVE check + S3 Bucket Scan ────────────────────
@@ -203,6 +226,8 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
             business=f["business_impact"],
             location=f.get("location"),
             evidence=f.get("evidence"),
+            fix_available=f.get("fix_available", False),
+            fix_code=f.get("fix_code"),
         ))
 
     # ── Step 11: AI/ML & Zero-Day Intelligence Scan ─────────
@@ -278,7 +303,8 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
 
 def _format_finding(
     id, title, severity, category,
-    technical, business, location=None, evidence=None, verification_level=None
+    technical, business, location=None, evidence=None, verification_level=None,
+    fix_available=False, fix_code=None
 ) -> Dict[str, Any]:
     return {
         "verification": verification_level or verification.level(str(id)),
@@ -291,8 +317,8 @@ def _format_finding(
         "location": location,
         # A report never needs the secret itself
         "evidence": redact_text(evidence) if evidence else evidence,
-        "fix_available": False,  # Phase 3 adds AI fixes
-        "fix_code": None,
+        "fix_available": bool(fix_available),
+        "fix_code": fix_code,
     }
 
 

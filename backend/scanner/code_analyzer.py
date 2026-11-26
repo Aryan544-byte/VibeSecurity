@@ -1168,6 +1168,9 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
                 "const safeRegex = new RegExp(escapeRegex(userInput), 'i');"
             )
         })
+
+    # ── Final: Only emit "looks ok" when nothing at all was found ────────────
+    if not findings:
         findings.append({
             "id": "api_looks_ok",
             "name": "No Obvious API Route Issues Detected",
