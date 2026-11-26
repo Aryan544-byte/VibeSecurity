@@ -1,0 +1,5 @@
+# Experimental code model. Needs about 800 MB of memory at run time.
+# The extra index gives Linux servers the small CPU build of PyTorch, not the GPU one.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+transformers==4.57.6
