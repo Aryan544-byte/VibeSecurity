@@ -138,6 +138,25 @@ def test_download_gives_up_on_a_refused_request_and_after_too_many_errors(tmp_pa
     httpd.shutdown()
 
 
+def test_progress_line_shows_speed_and_time_left():
+    line = prepare_data.progress_line(3_200_000_000, 12_710_000_000, 178_000_000, 10)
+    assert line == "3.20 of 12.71 GB (25%) | 17.80 MB/s | about 9 min left"
+    slow = prepare_data.progress_line(1_000_000_000, 12_710_000_000, 3_000_000, 10)
+    assert "300 KB/s" in slow and "hours left" in slow
+    assert "waiting for data" in prepare_data.progress_line(5, 10, 0, 10)
+    assert prepare_data.progress_line(5_000_000, None, 5_000_000, 5) == "0.01 GB | 1.00 MB/s"
+
+
+def test_progress_is_reported_during_a_download(tmp_path, monkeypatch):
+    httpd, url, _ = flaky_server(monkeypatch, [])
+    lines = []
+    monkeypatch.setattr(prepare_data, "log", lines.append)
+    monkeypatch.setattr(prepare_data, "REPORT_EVERY", 0)
+    prepare_data.download(tmp_path / "a.zip", url, hashlib.md5(PAYLOAD).hexdigest())
+    httpd.shutdown()
+    assert any("B/s" in line and "%" in line for line in lines)
+
+
 def test_a_project_stays_in_one_split():
     assert len({prepare_data.split_for("https://example.test/repo") for _ in range(5)}) == 1
 
