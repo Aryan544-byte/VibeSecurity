@@ -65,6 +65,54 @@ def average_precision(scores, labels) -> float:
     return total / hits if hits else 0.0
 
 
+def pair_accuracy(scores, rows):
+    """How often the flawed version scores above its own fix. Guessing gives 0.5."""
+    pairs: dict = {}
+    for score, row in zip(scores, rows):
+        if row.get("pair") is not None:
+            pairs.setdefault(row["pair"], {})[row["label"]] = score
+    complete = [p for p in pairs.values() if len(p) == 2]
+    if not complete:
+        return None
+    wins = sum(1.0 if p[1] > p[0] else 0.5 if p[1] == p[0] else 0.0 for p in complete)
+    return round(wins / len(complete), 4)
+
+
+def pick_threshold(scores, labels, max_false_alarms: float) -> float:
+    """
+    Catch as much as possible while wrongly flagging at most this share of clean
+    code. (Picking the best F1 made version 1 flag nearly everything.)
+    """
+    clean = sorted((s for s, y in zip(scores, labels) if y == 0), reverse=True)
+    if not clean:
+        return 0.5
+    allowed = int(max_false_alarms * len(clean))
+    # just above the first clean score that would be one false alarm too many
+    return clean[allowed] + 1e-6
+
+
+def epoch_order(rows: list, seed: int) -> list:
+    """Shuffled sample order. Partners of a pair stay next to each other."""
+    groups: dict = {}
+    for index, row in enumerate(rows):
+        groups.setdefault(row.get("pair", index), []).append(index)
+    keys = list(groups)
+    random.Random(seed).shuffle(keys)
+    return [i for key in keys for i in groups[key]]
+
+
+def freeze_lower_layers(model, layers: int) -> int:
+    """Keep the general code knowledge fixed; train only the top. Returns frozen layers."""
+    base = getattr(model, "roberta", None)
+    if base is None or layers <= 0:
+        return 0
+    frozen = [base.embeddings, *base.encoder.layer[:layers]]
+    for module in frozen:
+        for parameter in module.parameters():
+            parameter.requires_grad = False
+    return min(layers, len(base.encoder.layer))
+
+
 @torch.no_grad()
 def predict(model, tokenizer, rows, args, device) -> list:
     model.eval()
@@ -113,7 +161,11 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
     batches_per_epoch = len(train_rows) // args.batch
     updates_per_epoch = max(batches_per_epoch // args.accumulate, 1)
     total_updates = updates_per_epoch * args.epochs
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    frozen = freeze_lower_layers(model, args.freeze_layers)
+    if frozen:
+        log(f"Lower {frozen} layers frozen")
+    optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
+                                  lr=args.lr, weight_decay=args.weight_decay)
     warmup = max(total_updates // 10, 1)
     scheduler = torch.optim.lr_scheduler.LambdaLR(
         optimizer,
@@ -129,14 +181,14 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
 
     # step: optimizer updates done. batch: position inside the current epoch.
     state = {"epoch": 0, "batch": 0, "step": 0, "best": -1.0, "samples": len(train_rows),
-             "batch_size": args.batch, "accumulate": args.accumulate}
+             "batch_size": args.batch, "accumulate": args.accumulate, "freeze": args.freeze_layers}
     checkpoint = latest_checkpoint(run)
     if checkpoint:
         saved = json.loads((checkpoint / "progress.json").read_text(encoding="utf-8"))
-        for key in ("samples", "batch_size", "accumulate"):
-            if saved[key] != state[key]:
+        for key in ("samples", "batch_size", "accumulate", "freeze"):
+            if saved.get(key, 0) != state[key]:
                 raise SystemExit(
-                    f"This run was started with {key}={saved[key]}, now {state[key]}. "
+                    f"This run was started with {key}={saved.get(key, 0)}, now {state[key]}. "
                     "Use the same settings, or a new --name."
                 )
         blob = torch.load(checkpoint / "state.pt", map_location=device, weights_only=True)
@@ -160,8 +212,7 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
     previous_handler = signal.signal(signal.SIGINT, ask_stop)
     try:
         while state["epoch"] < args.epochs:
-            order = list(range(len(train_rows)))
-            random.Random(args.seed + state["epoch"]).shuffle(order)
+            order = epoch_order(train_rows, args.seed + state["epoch"])
             running, count = 0.0, 0
             usable = updates_per_epoch * args.accumulate
             while state["batch"] < usable:
@@ -197,16 +248,18 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
             scores = predict(model, tokenizer, val_rows, args, device)
             labels = [r["label"] for r in val_rows]
             # Choose the decision threshold on validation data, never on test data
-            best_threshold = max((t / 20 for t in range(1, 20)),
-                                 key=lambda t: metrics_at(scores, labels, t)["f1"])
+            threshold = pick_threshold(scores, labels, args.max_false_alarms)
             result = {"epoch": state["epoch"] + 1,
                       "average_precision": round(average_precision(scores, labels), 4),
-                      **metrics_at(scores, labels, best_threshold)}
+                      "pair_accuracy": pair_accuracy(scores, val_rows),
+                      **metrics_at(scores, labels, threshold), "threshold": round(threshold, 6)}
             log(f"Validation: {result}")
             with open(run / "metrics.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(result) + "\n")
-            if result["average_precision"] > state["best"]:
-                state["best"] = result["average_precision"]
+            # With pairs, telling a flaw from its own fix is the sharper test
+            quality = result["pair_accuracy"] if result["pair_accuracy"] is not None else result["average_precision"]
+            if quality > state["best"]:
+                state["best"] = quality
                 tmp = run / "best.tmp"
                 shutil.rmtree(tmp, ignore_errors=True)
                 model.save_pretrained(tmp)
@@ -233,6 +286,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-length", type=int, default=384, help="tokens per function, at most 512")
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--data", default="", help="folder under data/ holding the .jsonl files")
+    parser.add_argument("--freeze-layers", type=int, default=0, help="lower layers kept fixed (0 to 12)")
+    parser.add_argument("--weight-decay", type=float, default=0.01)
+    parser.add_argument("--max-false-alarms", type=float, default=0.10)
     parser.add_argument("--save-every", type=int, default=100, help="updates between checkpoints")
     parser.add_argument("--log-every", type=int, default=20)
     parser.add_argument("--limit", type=int, default=0, help="use only this many training samples")
@@ -248,8 +305,8 @@ def main(argv=None) -> None:
     keep_awake()
     torch.manual_seed(args.seed)
 
-    train_rows = load_jsonl(DATA / "train.jsonl", args.limit)
-    val_rows = load_jsonl(DATA / "val.jsonl")
+    train_rows = load_jsonl(DATA / args.data / "train.jsonl", args.limit)
+    val_rows = load_jsonl(DATA / args.data / "val.jsonl")
     log(f"{len(train_rows):,} training and {len(val_rows):,} validation functions on {device}")
 
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
