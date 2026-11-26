@@ -11,7 +11,7 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .vuln_knowledge_base import VulnKnowledgeBase
 from .ml_engine import VulnMLEngine
@@ -55,6 +55,9 @@ class VulnAIEngine:
         dependencies: Optional[Any] = None,
         scan_type: str = "web",
         response_times: Optional[List[float]] = None,
+        rule_findings: Optional[List[Dict[str, Any]]] = None,
+        opengrep_findings: Optional[List[Dict[str, Any]]] = None,
+        use_transformer: bool = False,
     ) -> dict:
         """Run **every** AI engine and merge the results.
 
@@ -81,6 +84,9 @@ class VulnAIEngine:
             "dependencies": dependencies,
             "scan_type": scan_type,
             "response_times": response_times,
+            "rule_findings": rule_findings,
+            "opengrep_findings": opengrep_findings,
+            "use_transformer": use_transformer,
         }
 
         kb_results, ml_results, pattern_results, zeroday_results = await asyncio.gather(
@@ -103,6 +109,12 @@ class VulnAIEngine:
             + zeroday_results.get("findings", [])
         )
 
+        # Suppress clear heuristic false positives when Hybrid Stacking + AST guards agree code is safe
+        ml_summary = ml_results.get("ml_summary", {})
+        all_findings, meta_suppressed = self._meta_filter_findings(
+            all_findings, context, ml_summary, ml_results.get("code_features", {})
+        )
+
         deduplicated = self._deduplicate_findings(all_findings)
         deduplicated.sort(key=lambda f: f.get("confidence", 0), reverse=True)
 
@@ -115,12 +127,13 @@ class VulnAIEngine:
             "analysis_time_s": round(elapsed, 3),
             "total_findings": len(deduplicated),
             "findings": deduplicated,
-            "ml_summary": ml_results.get("ml_summary", {}),
+            "ml_summary": ml_summary,
             "engine_metadata": {
                 "knowledge_base": kb_results.get("metadata", {}),
                 "ml_engine": ml_results.get("metadata", {}),
                 "pattern_learner": pattern_results.get("metadata", {}),
                 "zero_day_detector": zeroday_results.get("metadata", {}),
+                "hybrid_meta_suppressed": meta_suppressed,
             },
         }
 
@@ -338,14 +351,19 @@ class VulnAIEngine:
             return {"findings": [], "metadata": {"source": "knowledge_base", "error": str(exc)}}
 
     async def _run_ml_engine(self, context: dict) -> dict:
-        """Run ML-based anomaly detection and normalize results into findings."""
+        """Run ML anomaly detection and Hybrid Stacking Meta-Classifier (LightGBM/XGBoost/CatBoost/FT-Transformer)."""
         try:
             ml_res = self.ml_engine.analyze(
                 code=context.get("code"),
                 headers=context.get("headers"),
                 config=context.get("config"),
+                rule_findings=context.get("rule_findings"),
+                opengrep_findings=context.get("opengrep_findings"),
+                use_transformer=bool(context.get("use_transformer", False)),
             )
             findings: List[Dict[str, Any]] = []
+            feats = ml_res.get("features") or {}
+            meta = ml_res.get("meta_result") or {}
 
             for anom in ml_res.get("anomalies", []):
                 sev = str(anom.get("severity") or ml_res.get("severity", "medium")).lower()
@@ -377,19 +395,107 @@ class VulnAIEngine:
                     "is_zero_day": True,
                 })
 
+            # Surface high-confidence Hybrid Stacking detection only when backed by concrete unsafe sink signals
+            meta_prob = float(meta.get("vulnerability_probability", 0.0)) if meta.get("available") else 0.0
+            sink_signals = []
+            if feats.get("sql_unsafe_interp") and not feats.get("sql_parameterized"):
+                sink_signals.append(("SQL Injection", "sql_unsafe_interp"))
+            if feats.get("cmdi_shell_sink") and not feats.get("cmdi_safe_exec"):
+                sink_signals.append(("Command Injection", "cmdi_shell_sink"))
+            if feats.get("xss_dom_sink") and not feats.get("xss_safe_guard"):
+                sink_signals.append(("Cross-Site Scripting", "xss_dom_sink"))
+            if feats.get("redirect_unsafe") and not feats.get("redirect_allowlist_guard"):
+                sink_signals.append(("Open Redirect", "redirect_unsafe"))
+            if feats.get("jwt_decode_unverified"):
+                sink_signals.append(("Broken Authentication (Unverified JWT)", "jwt_decode_unverified"))
+            if feats.get("ssrf_unsafe"):
+                sink_signals.append(("Server-Side Request Forgery", "ssrf_unsafe"))
+            if feats.get("path_unsafe") and not feats.get("path_basename_guard"):
+                sink_signals.append(("Path Traversal", "path_unsafe"))
+
+            if context.get("code") and meta.get("available") and meta_prob >= 0.64 and sink_signals:
+                primary_cat, primary_feat = sink_signals[0]
+                scores_txt = ", ".join(f"{k}={v:.2f}" for k, v in (meta.get("model_scores") or {}).items())
+                findings.append({
+                    "id": f"ml_hybrid_{primary_feat}",
+                    "title": f"Hybrid Stacking ML High-Risk Detection: {primary_cat}",
+                    "severity": "high",
+                    "category": primary_cat,
+                    "technical_detail": (
+                        f"Stacked ensemble ({meta.get('track', 'tabular')}: {scores_txt}) scored "
+                        f"vulnerability probability {meta_prob:.2f} with active signal {primary_feat}."
+                    ),
+                    "business_impact": "Multiple gradient-boosted and Transformer stacking models flagged an unguarded vulnerable sink.",
+                    "evidence": f"score={meta_prob:.3f} ({scores_txt})",
+                    "confidence": meta_prob,
+                    "source": "ml_engine",
+                    "sources": ["ml_engine", "hybrid_meta"],
+                })
+
             return {
                 "findings": findings,
+                "code_features": feats,
                 "ml_summary": {
                     "is_anomaly": ml_res.get("is_anomaly", False),
                     "anomaly_score": ml_res.get("anomaly_score", 0.0),
                     "predicted_severity": ml_res.get("severity", "INFO"),
                     "predicted_vulns": ml_res.get("predicted_vulns", []),
+                    "ml_backend": ml_res.get("ml_backend", "builtin"),
+                    "risk_probability": ml_res.get("risk_probability", 0.0),
+                    "meta_result": meta,
                 },
-                "metadata": {"source": "ml_engine", "detections": len(findings)},
+                "metadata": {"source": "ml_engine", "backend": ml_res.get("ml_backend", "builtin"), "detections": len(findings)},
             }
         except Exception as exc:
             logger.error("ML engine error: %s", exc)
             return {"findings": [], "metadata": {"source": "ml_engine", "error": str(exc)}}
+
+    @staticmethod
+    def _meta_filter_findings(
+        findings: List[Dict[str, Any]],
+        context: dict,
+        ml_summary: dict,
+        feats: dict,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """Suppress noisy regex/heuristic false positives contradicted by Hybrid Stacking + AST guards."""
+        if not context.get("code") or not feats:
+            return findings, 0
+        meta = ml_summary.get("meta_result") or {}
+        if not meta.get("available"):
+            return findings, 0
+        prob = float(meta.get("vulnerability_probability", 1.0))
+
+        kept: List[Dict[str, Any]] = []
+        suppressed = 0
+        for f in findings:
+            fid = str(f.get("id", "")).lower()
+            cat = str(f.get("category", "")).lower()
+            src = str(f.get("source", "")).lower()
+            text = f"{fid} {cat} {f.get('title', '')}".lower()
+
+            # Never suppress findings produced by meta-stacking itself or confirmed secret scans
+            if fid.startswith("ml_hybrid_") or "secret" in cat or "api key" in cat:
+                kept.append(f)
+                continue
+
+            drop = False
+            if prob < 0.68 and src in ("knowledge_base", "pattern_learner", "zero_day_detector"):
+                if ("sql" in text) and feats.get("sql_parameterized") == 1.0 and not feats.get("sql_unsafe_interp") and not feats.get("ast_dynamic_sink_arg"):
+                    drop = True
+                elif ("command" in text or "cmd" in text or "shell" in text) and feats.get("cmdi_safe_exec") == 1.0 and not feats.get("cmdi_shell_sink"):
+                    drop = True
+                elif ("xss" in text or "innerhtml" in text) and feats.get("xss_safe_guard") == 1.0 and not feats.get("xss_dom_sink"):
+                    drop = True
+                elif ("redirect" in text) and feats.get("redirect_allowlist_guard") == 1.0 and prob < 0.65:
+                    drop = True
+                elif ("path" in text or "traversal" in text) and feats.get("path_basename_guard") == 1.0 and not feats.get("path_unsafe") and prob < 0.65:
+                    drop = True
+
+            if drop:
+                suppressed += 1
+            else:
+                kept.append(f)
+        return kept, suppressed
 
     async def _run_pattern_learner(self, context: dict) -> dict:
         """Run learned-pattern matching."""

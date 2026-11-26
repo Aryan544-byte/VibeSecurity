@@ -69,3 +69,41 @@ def test_secrets_never_reach_disk(engine, tmp_path):
 def test_redaction_keeps_ordinary_code():
     code = "const token = getToken(); if (password === input) {}"
     assert redact_text(code) == code
+
+
+def test_gbdt_ml_engine_and_hybrid_meta_stacking():
+    from ai.hybrid_meta import FTTransformerClassifier, HybridMetaClassifier
+    from ai.ml_engine import FeatureExtractor, VulnClassifier, available_ml_backends
+
+    backends = available_ml_backends()
+    assert backends["lightgbm"] and backends["xgboost"] and backends["catboost"] and backends["sklearn"]
+
+    # AST + sink-vs-guard contrast distinguishes parameterized SQL from dynamic f-string SQL
+    ext = FeatureExtractor()
+    safe_py = 'def find(name):\n    cursor.execute("SELECT * FROM users WHERE name = %s", (name,))\n    return cursor.fetchall()'
+    vuln_py = 'def find(name):\n    cursor.execute(f"SELECT * FROM users WHERE name = \'{name}\'")\n    return cursor.fetchall()'
+    safe_f = ext.extract_code_features(safe_py)
+    vuln_f = ext.extract_code_features(vuln_py)
+    assert safe_f["sql_parameterized"] == 1.0 and safe_f["sql_unsafe_interp"] == 0.0
+    assert vuln_f["sql_unsafe_interp"] == 1.0 and vuln_f["ast_dynamic_sink_arg"] == 1.0
+
+    # VulnClassifier trains via LightGBM when given multi-class tabular data
+    clf = VulnClassifier()
+    rows = [safe_f, vuln_f] * 15
+    labels = ["CLEAN", "SQLI"] * 15
+    clf.train(rows, labels)
+    assert clf._backend == "lightgbm"
+    preds = dict(clf.predict(vuln_f))
+    assert preds["SQLI"] > preds["CLEAN"]
+
+    # HybridMetaClassifier loads all 4 stacking models & FT-Transformer round-trips cleanly
+    hm = HybridMetaClassifier()
+    assert hm.is_available
+    assert set(hm.tabular.active_models) == {"lightgbm", "xgboost", "catboost", "ft_transformer"}
+    res_vuln = hm.classify(code=vuln_py, use_transformer=False)
+    res_safe = hm.classify(code=safe_py, use_transformer=False)
+    assert res_vuln["vulnerability_probability"] > res_safe["vulnerability_probability"]
+
+    ft = FTTransformerClassifier(n_features=6)
+    reloaded = FTTransformerClassifier.from_json_state(ft.to_json_state())
+    assert reloaded.n_features == 6

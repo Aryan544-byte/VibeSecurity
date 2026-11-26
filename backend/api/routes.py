@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import os
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Depends
 from pydantic import BaseModel, Field
@@ -17,7 +18,14 @@ from scanner.firebase_analyzer import analyze_firebase_rules
 from scanner.schema_analyzer import analyze_schema
 from scanner.code_analyzer import analyze_api_route
 from scanner.env_analyzer import analyze_env_names
-from scanner.ai_analyzer import analyze_finding_with_ai, check_ai_available, MODEL as AI_FIX_MODEL
+from scanner.ai_analyzer import (
+    analyze_finding_with_ai,
+    check_ai_available,
+    get_active_ai_model,
+    get_ai_provider,
+    verify_suspected_findings,
+    MODEL as AI_FIX_MODEL,
+)
 from utils.logger import get_logger
 from utils.helpers import is_valid_url, clean_url
 from utils.net_guard import is_public_url_async
@@ -39,7 +47,7 @@ def get_ai_limit(req: Request) -> str:
     return "10/minute"
 
 
-async def run_authorised_scan(request: Request, url: str) -> dict:
+async def run_authorised_scan(request: Request, url: str, ai_review: bool = False) -> dict:
     """Active tests only for a signed-in user who has proven control of the site."""
     user, method = None, None
     try:
@@ -50,6 +58,10 @@ async def run_authorised_scan(request: Request, url: str) -> dict:
         method = await find_proof(user["id"], url)
     if method:
         audit_active_scan(user["id"], url, method)
+    if ai_review:
+        async def review(files, flagged):
+            return await run_ai_review(request, files, flagged)
+        return await run_url_scan(url, active=bool(method), review=review)
     return await run_url_scan(url, active=bool(method))
 
 
@@ -79,7 +91,7 @@ async def scan_url(request: Request, payload: ScanRequest):
     logger.info(f"Scan requested for: {url}")
 
     try:
-        result = await run_authorised_scan(request, url)
+        result = await run_authorised_scan(request, url, ai_review=payload.ai_review)
         return result
     except Exception as e:
         logger.error(f"Scan failed for {url}: {e}")
@@ -157,6 +169,8 @@ async def scan_code(request: Request, payload: CodeScanRequest):
                 code=combined_code or None,
                 config=payload.env_var_names,
                 scan_type="code",
+                rule_findings=all_findings,
+                opengrep_findings=deep.get("findings") if payload.api_route_code else None,
             )
             existing_ids = {f.get("id") for f in all_findings}
             # SQL and rules files are not read by the analyser, so keep everything for them
@@ -201,6 +215,12 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         review = await run_ai_review(request, files, flagged)
         all_findings.extend(review["findings"])
 
+    all_findings, fp_meta = await verify_suspected_findings(
+        all_findings,
+        code_sources={"code": payload.api_route_code or combined_code} if (payload.api_route_code or combined_code) else None,
+        target_url="code-scan",
+    )
+
     risk_score = _calculate_score(all_findings)
     duration = round(time.monotonic() - start_time, 2)
 
@@ -217,6 +237,8 @@ async def scan_code(request: Request, payload: CodeScanRequest):
             "evidence": f.get("evidence"),
             "fix_available": bool(f.get("fix")),
             "fix_code": f.get("fix", f.get("fix_code")),
+            "ai_reasoning": f.get("ai_reasoning"),
+            "ai_false_positive": f.get("ai_false_positive"),
         })
 
     return {
@@ -234,6 +256,7 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         "endpoints_discovered": 0,
         "ai_review": review["status"] if review else None,
         "code_model": model["status"] if model else None,
+        "ai_fp_filtered": fp_meta.get("suppressed", 0) + fp_meta.get("downgraded", 0),
     }
 
 
@@ -298,12 +321,15 @@ async def ai_enhance_findings(request: Request, payload: dict):
 
 @router.get("/ai/status")
 async def ai_status():
-    """Check if AI model is configured and ready."""
+    """Check if AI model / verifier is configured and ready."""
     available = await check_ai_available()
+    provider = get_ai_provider()
     return {
         "ai_available": available,
-        "model": AI_FIX_MODEL,
-        "status": "ready" if available else "offline (Missing API Key)"
+        "provider": provider,
+        "model": get_active_ai_model() if available else AI_FIX_MODEL,
+        "code_model_remote_configured": bool(os.getenv("MODEL_SERVICE_URL")),
+        "status": f"ready ({provider})" if available else "offline (Missing API Key / Ollama)",
     }
 
 
@@ -335,7 +361,7 @@ async def full_scan(request: Request, payload: ScanRequest):
     One call, full results.
     """
     # Step 1 — run URL scan
-    url_result = await run_authorised_scan(request, clean_url(payload.url))
+    url_result = await run_authorised_scan(request, clean_url(payload.url), ai_review=payload.ai_review)
 
     if url_result.get("status") == "failed":
         raise HTTPException(status_code=400, detail=url_result.get("error"))

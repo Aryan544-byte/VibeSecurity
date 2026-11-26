@@ -8,6 +8,7 @@ statistics, time).  No external ML packages are required.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import logging
@@ -21,7 +22,49 @@ import time
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    import numpy as np  # type: ignore
+except ImportError:
+    np = None  # type: ignore
+
+try:
+    from sklearn.ensemble import IsolationForest as _SkIsolationForest  # type: ignore
+except ImportError:
+    _SkIsolationForest = None  # type: ignore
+
+try:
+    import lightgbm as lgb  # type: ignore
+except ImportError:
+    lgb = None  # type: ignore
+
+try:
+    import xgboost as xgb  # type: ignore
+except ImportError:
+    xgb = None  # type: ignore
+
+try:
+    from catboost import CatBoostClassifier  # type: ignore
+except ImportError:
+    CatBoostClassifier = None  # type: ignore
+
+try:
+    import torch  # type: ignore
+except ImportError:
+    torch = None  # type: ignore
+
 logger = logging.getLogger(__name__)
+
+
+def available_ml_backends() -> Dict[str, bool]:
+    """Report which modern tabular/deep ML libraries are installed in this runtime."""
+    return {
+        "numpy": np is not None,
+        "sklearn": _SkIsolationForest is not None,
+        "lightgbm": lgb is not None,
+        "xgboost": xgb is not None,
+        "catboost": CatBoostClassifier is not None,
+        "torch": torch is not None,
+    }
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -227,7 +270,7 @@ class FeatureExtractor:
             1 for s in STRONG_CRYPTO if s in code_lower
         )
 
-        return {
+        features = {
             "line_count": float(line_count),
             "avg_line_length": avg_line_length,
             "dangerous_function_count": float(dangerous_function_count),
@@ -250,6 +293,148 @@ class FeatureExtractor:
             "network_call_count": float(network_call_count),
             "crypto_usage_weak": float(crypto_usage_weak),
             "crypto_usage_strong": float(crypto_usage_strong),
+        }
+        features.update(self.extract_ast_and_sink_features(code))
+        return features
+
+    def extract_ast_and_sink_features(self, code: str) -> Dict[str, float]:
+        """Extract AST, sink-vs-guard contrast, and entropy features for tabular GBDT models."""
+        ast_parsed = 0.0
+        ast_call_count = 0
+        ast_dynamic_sink_arg = 0.0
+        ast_safe_subprocess = 0.0
+        ast_literal_eval_or_json = 0.0
+
+        _sink_call_names = {"execute", "executemany", "raw", "system", "popen", "eval", "exec", "loads"}
+        try:
+            tree = ast.parse(code)
+            ast_parsed = 1.0
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    ast_call_count += 1
+                    fn_name = ""
+                    if isinstance(node.func, ast.Name):
+                        fn_name = node.func.id
+                    elif isinstance(node.func, ast.Attribute):
+                        fn_name = node.func.attr
+                    fn_low = fn_name.lower()
+
+                    if fn_low in ("literal_eval", "loads") and isinstance(node.func, ast.Attribute):
+                        owner = getattr(node.func.value, "id", "")
+                        if (owner == "ast" and fn_low == "literal_eval") or (owner == "json" and fn_low == "loads"):
+                            ast_literal_eval_or_json = 1.0
+
+                    if fn_low in ("run", "popen", "call") and isinstance(node.func, ast.Attribute):
+                        if getattr(node.func.value, "id", "") == "subprocess":
+                            has_shell_true = any(
+                                kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                                for kw in node.keywords
+                            )
+                            if node.args and isinstance(node.args[0], ast.List) and not has_shell_true:
+                                ast_safe_subprocess = 1.0
+                            elif has_shell_true or (node.args and isinstance(node.args[0], (ast.BinOp, ast.JoinedStr))):
+                                ast_dynamic_sink_arg = 1.0
+
+                    if fn_low in _sink_call_names and node.args:
+                        first_arg = node.args[0]
+                        if isinstance(first_arg, (ast.BinOp, ast.JoinedStr, ast.Name, ast.Subscript)):
+                            ast_dynamic_sink_arg = 1.0
+                        elif isinstance(first_arg, ast.Call) and isinstance(first_arg.func, ast.Attribute):
+                            if first_arg.func.attr == "format":
+                                ast_dynamic_sink_arg = 1.0
+        except (SyntaxError, ValueError, RecursionError):
+            # JS/TS fallback for call density
+            ast_call_count = len(re.findall(r"\b[A-Za-z_$][\w$]*\s*\(", code))
+
+        sql_unsafe_interp = float(bool(
+            re.search(
+                r"(?:SELECT|INSERT|UPDATE|DELETE)\b[^\n;]{0,120}(?:\+\s*[A-Za-z_$]|\$\{|\.format\s*\()"
+                r"|[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*[\"']\s*%"
+                r"|(?:execute|query)\s*\(\s*(?:f[\"']|[^\n,)]*\+\s*[A-Za-z_$])",
+                code,
+                re.IGNORECASE,
+            )
+        ))
+        sql_parameterized = float(bool(
+            re.search(
+                r"(?:execute|query)\s*\(\s*[\"'][^\"']*(?:\?|\$\d+|%s)[^\"']*[\"']\s*,\s*[\[\(]",
+                code,
+                re.IGNORECASE,
+            )
+        ))
+        cmdi_shell_sink = float(bool(
+            re.search(r"\bos\.system\s*\(|\bexecSync?\s*\(|shell\s*[:=]\s*True", code, re.IGNORECASE)
+            and not re.search(r"\bexecFile\b", code)
+        ))
+        cmdi_safe_exec = float(bool(re.search(r"\bexecFile(?:Sync)?\s*\(|subprocess\.run\s*\(\s*\[", code)))
+
+        xss_dom_sink = float(bool(
+            re.search(r"\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(|document\.write|dangerouslySetInnerHTML", code)
+        ))
+        xss_safe_guard = float(bool(
+            re.search(r"\bDOMPurify\b|purify\.sanitize|sanitizeHtml|escapeHtml|\.textContent\s*=|\.innerText\s*=", code)
+        ))
+
+        redirect_unsafe = float(bool(
+            re.search(r"(?:res\.redirect|location(?:\.href)?\s*=)\s*\(?\s*(?:req\.|request\.|searchParams|params\b)", code)
+        ))
+        redirect_allowlist_guard = float(bool(
+            re.search(r"(?:ALLOWED|allowlist|whitelist|trustedOrigins|isSafeUrl|startsWith\s*\(\s*['\"]\/['\"])", code, re.IGNORECASE)
+        ))
+
+        path_unsafe = float(bool(
+            re.search(r"(?:readFile(?:Sync)?|sendFile|open)\s*\([^\n)]*\+\s*[A-Za-z_$]", code)
+        ))
+        path_basename_guard = float(bool(
+            re.search(r"(?:path\.basename|os\.path\.basename|realpath|startsWith\s*\()", code)
+        ))
+
+        ssrf_unsafe = float(bool(
+            re.search(r"(?:fetch|axios|requests\.get)\s*\([^\n)]*(?:req\.body|req\.query|verify\s*=\s*False)", code, re.IGNORECASE)
+        ))
+        jwt_decode_unverified = float(bool(
+            re.search(r"\bjwt\.decode\s*\(", code) and not re.search(r"\bjwt\.verify\s*\(", code)
+        ))
+        idor_unscoped = float(bool(
+            re.search(r"\bfindById\s*\(\s*req\.|\bfindOne\s*\(", code)
+            and not re.search(r"userId|user_id|req\.user\.id|session\.user|auth\.uid", code)
+        ))
+
+        # Shannon entropy & obfuscation signals
+        shannon_entropy = 0.0
+        if code:
+            n = len(code)
+            counts = Counter(code)
+            shannon_entropy = -sum((c / n) * math.log2(c / n) for c in counts.values())
+
+        lines = code.splitlines() or [""]
+        max_line_length = float(max(len(l) for l in lines))
+        hex_escape_count = float(len(re.findall(r"(?:\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4})", code)))
+        base64_blob_count = float(len(re.findall(r"[A-Za-z0-9+/]{36,}={0,2}", code)))
+
+        return {
+            "ast_parsed": ast_parsed,
+            "ast_call_count": float(ast_call_count),
+            "ast_dynamic_sink_arg": ast_dynamic_sink_arg,
+            "ast_safe_subprocess": ast_safe_subprocess,
+            "ast_literal_eval_or_json": ast_literal_eval_or_json,
+            "sql_unsafe_interp": sql_unsafe_interp,
+            "sql_parameterized": sql_parameterized,
+            "cmdi_shell_sink": cmdi_shell_sink,
+            "cmdi_safe_exec": cmdi_safe_exec,
+            "xss_dom_sink": xss_dom_sink,
+            "xss_safe_guard": xss_safe_guard,
+            "redirect_unsafe": redirect_unsafe,
+            "redirect_allowlist_guard": redirect_allowlist_guard,
+            "path_unsafe": path_unsafe,
+            "path_basename_guard": path_basename_guard,
+            "ssrf_unsafe": ssrf_unsafe,
+            "jwt_decode_unverified": jwt_decode_unverified,
+            "idor_unscoped": idor_unscoped,
+            "shannon_entropy": round(shannon_entropy, 4),
+            "max_line_length": max_line_length,
+            "hex_escape_count": hex_escape_count,
+            "base64_blob_count": base64_blob_count,
         }
 
     # ------------------------------------------------------------------ #
@@ -342,6 +527,12 @@ class FeatureExtractor:
             "internal_ip_leaked": internal_ip_leaked,
             "stack_trace_leaked": stack_trace_leaked,
             "debug_info_present": debug_info_present,
+            "csp_unsafe_inline_script": float(
+                bool("unsafe-inline" in lower_headers.get("content-security-policy", "").lower().split("script-src")[-1].split(";")[0])
+                if "script-src" in lower_headers.get("content-security-policy", "").lower()
+                else ("unsafe-inline" in lower_headers.get("content-security-policy", "").lower() and "default-src" in lower_headers.get("content-security-policy", "").lower())
+            ),
+            "samesite_missing": float(bool(set_cookie and "samesite" not in cookie_lower)),
         }
 
     # ------------------------------------------------------------------ #
@@ -519,6 +710,7 @@ class AnomalyDetector:
         self._threshold: float = 0.5
         self._trained: bool = False
         self._data_buffer: List[Dict[str, float]] = []
+        self._sk_forest: Any = None
 
     # ------------------------------------------------------------------ #
 
@@ -530,6 +722,32 @@ class AnomalyDetector:
         self._features = sorted(feature_vectors[0].keys())
         self._n_samples = len(feature_vectors)
         self._trees = []
+        self._sk_forest = None
+
+        if _SkIsolationForest is not None and np is not None and len(feature_vectors) >= 10:
+            try:
+                matrix = np.array(
+                    [[float(d.get(f, 0.0)) for f in self._features] for d in feature_vectors],
+                    dtype=float,
+                )
+                contam = min(max(float(self.contamination), 0.01), 0.45)
+                forest = _SkIsolationForest(
+                    n_estimators=self.n_trees,
+                    contamination=contam,
+                    random_state=42,
+                )
+                forest.fit(matrix)
+                self._sk_forest = forest
+                self._threshold = 0.5
+                self._trained = True
+                self._data_buffer = list(feature_vectors)
+                logger.info(
+                    "AnomalyDetector (sklearn IsolationForest) trained on %d samples",
+                    len(feature_vectors),
+                )
+                return
+            except Exception as exc:
+                logger.debug("sklearn IsolationForest fallback: %s", exc)
 
         max_depth = int(math.ceil(math.log2(max(self.sample_size, 2))))
 
@@ -556,6 +774,11 @@ class AnomalyDetector:
         )
 
     def _anomaly_score(self, features: Dict[str, float]) -> float:
+        if self._sk_forest is not None and np is not None:
+            vec = np.array([[float(features.get(f, 0.0)) for f in self._features]], dtype=float)
+            # decision_function < 0 => outlier; map 0.0 -> 0.5 smoothly into [0, 1]
+            df = float(self._sk_forest.decision_function(vec)[0])
+            return max(0.0, min(1.0, 1.0 / (1.0 + math.exp(5.0 * df))))
         if not self._trees:
             return 0.0
         avg_path = statistics.mean(
@@ -618,6 +841,7 @@ class AnomalyDetector:
             "threshold": self._threshold,
             "trained": self._trained,
             "data_buffer": self._data_buffer,
+            "sk_forest": self._sk_forest,
         }
         with open(path, "wb") as fh:
             pickle.dump(state, fh)
@@ -635,15 +859,17 @@ class AnomalyDetector:
         self._threshold = state["threshold"]
         self._trained = state["trained"]
         self._data_buffer = state.get("data_buffer", [])
+        self._sk_forest = state.get("sk_forest")
         logger.info("AnomalyDetector model loaded from %s", path)
 
 
 # ======================================================================== #
-#  3.  VulnClassifier  (Naive Bayes)                                        #
+#  3.  VulnClassifier  (LightGBM / XGBoost / CatBoost + Naive Bayes)        #
 # ======================================================================== #
 
 class VulnClassifier:
-    """Gaussian Naive Bayes classifier for vulnerability type prediction."""
+    """Multi-class vulnerability type classifier powered by GBDT (LightGBM/XGBoost/CatBoost)
+    with Gaussian Naive Bayes & heuristic fallback."""
 
     def __init__(self, smoothing: float = 1e-9):
         self.smoothing = smoothing
@@ -655,6 +881,8 @@ class VulnClassifier:
         self._features: List[str] = []
         self._trained: bool = False
         self._data_buffer: List[Tuple[Dict[str, float], str]] = []
+        self._gbdt_model: Any = None
+        self._backend: str = "heuristic"
 
     # ------------------------------------------------------------------ #
 
@@ -670,8 +898,35 @@ class VulnClassifier:
         self._features = sorted(features_list[0].keys())
         self._classes = sorted(set(labels))
         n = len(labels)
+        self._gbdt_model = None
+        self._backend = "naive_bayes"
 
-        # Group by class
+        # Prefer GBDT (LightGBM -> XGBoost -> CatBoost) when enough samples & multiple classes exist
+        if np is not None and len(self._classes) >= 2 and n >= 20:
+            X = np.array(
+                [[float(d.get(f, 0.0)) for f in self._features] for d in features_list],
+                dtype=float,
+            )
+            cls_to_idx = {c: i for i, c in enumerate(self._classes)}
+            y = np.array([cls_to_idx[lbl] for lbl in labels], dtype=int)
+            min_child = max(2, min(15, n // 6))
+            for name, builder in (
+                ("lightgbm", lambda: lgb.LGBMClassifier(n_estimators=60, max_depth=4, num_leaves=15, min_child_samples=min_child, learning_rate=0.08, verbose=-1, random_state=42) if lgb else None),
+                ("xgboost", lambda: xgb.XGBClassifier(n_estimators=60, max_depth=4, learning_rate=0.08, eval_metric="mlogloss", random_state=42) if xgb else None),
+                ("catboost", lambda: CatBoostClassifier(iterations=80, depth=4, learning_rate=0.08, verbose=0, random_seed=42) if CatBoostClassifier else None),
+            ):
+                clf = builder()
+                if clf is None:
+                    continue
+                try:
+                    clf.fit(X, y)
+                    self._gbdt_model = clf
+                    self._backend = name
+                    break
+                except Exception as exc:
+                    logger.debug("GBDT %s train skipped: %s", name, exc)
+
+        # Also maintain Gaussian Naive Bayes stats cleanly as secondary / single-class backup
         class_data: Dict[str, List[Dict[str, float]]] = defaultdict(list)
         for fv, lbl in zip(features_list, labels):
             class_data[lbl].append(fv)
@@ -691,8 +946,8 @@ class VulnClassifier:
         self._trained = True
         self._data_buffer = list(zip(features_list, labels))
         logger.info(
-            "VulnClassifier trained on %d samples, %d classes",
-            n, len(self._classes),
+            "VulnClassifier (%s) trained on %d samples, %d classes",
+            self._backend, n, len(self._classes),
         )
 
     # ------------------------------------------------------------------ #
@@ -722,6 +977,16 @@ class VulnClassifier:
     ) -> List[Tuple[str, float]]:
         if not self._trained:
             return self._heuristic_predict(features)
+
+        if self._gbdt_model is not None and np is not None:
+            try:
+                vec = np.array([[float(features.get(f, 0.0)) for f in self._features]], dtype=float)
+                probs = self._gbdt_model.predict_proba(vec)[0]
+                results = [(cls, float(prob)) for cls, prob in zip(self._classes, probs)]
+                results.sort(key=lambda x: x[1], reverse=True)
+                return results
+            except Exception as exc:
+                logger.debug("GBDT predict fallback to NB: %s", exc)
 
         log_probs: Dict[str, float] = {}
         for cls in self._classes:
@@ -813,6 +1078,8 @@ class VulnClassifier:
             "features": self._features,
             "trained": self._trained,
             "data_buffer": self._data_buffer,
+            "gbdt_model": self._gbdt_model,
+            "backend": self._backend,
         }
         with open(path, "wb") as fh:
             pickle.dump(state, fh)
@@ -828,6 +1095,8 @@ class VulnClassifier:
         self._features = state["features"]
         self._trained = state["trained"]
         self._data_buffer = state.get("data_buffer", [])
+        self._gbdt_model = state.get("gbdt_model")
+        self._backend = state.get("backend", "naive_bayes" if self._trained else "heuristic")
         logger.info("VulnClassifier model loaded from %s", path)
 
 
@@ -1001,9 +1270,24 @@ class VulnMLEngine:
         self._last_trained: Optional[float] = None
         self._training_samples: int = 0
         self._novel_patterns: List[Dict[str, Any]] = []
+        self._hybrid_meta: Any = None
+        self._hybrid_meta_loaded: bool = False
 
         # Attempt to load existing models
         self._try_load_models()
+
+    def _get_hybrid_meta(self):
+        if not self._hybrid_meta_loaded:
+            self._hybrid_meta_loaded = True
+            try:
+                from .hybrid_meta import HybridMetaClassifier
+
+                hm = HybridMetaClassifier()
+                if hm.is_available:
+                    self._hybrid_meta = hm
+            except Exception as exc:
+                logger.debug("HybridMetaClassifier unavailable: %s", exc)
+        return self._hybrid_meta
 
     # ------------------------------------------------------------------ #
     #  Model persistence helpers                                          #
@@ -1048,6 +1332,9 @@ class VulnMLEngine:
         status_code: int = 200,
         body: Optional[str] = None,
         config: Optional[str] = None,
+        rule_findings: Optional[List[Dict[str, Any]]] = None,
+        opengrep_findings: Optional[List[Dict[str, Any]]] = None,
+        use_transformer: bool = False,
     ) -> Dict[str, Any]:
         """Analyse one or more inputs and return a comprehensive result dict."""
         all_features: Dict[str, float] = {}
@@ -1079,6 +1366,9 @@ class VulnMLEngine:
                 "novel_patterns": [],
                 "features": {},
                 "feature_sources": {},
+                "meta_result": {},
+                "risk_probability": 0.0,
+                "ml_backend": self.classifier._backend,
             }
 
         # Anomaly detection
@@ -1092,6 +1382,22 @@ class VulnMLEngine:
 
         # Detect novel patterns — features whose value is notably unusual
         novel = self._detect_novel_patterns(all_features, anomaly_score)
+
+        # Hybrid Stacking Meta-Classifier (LightGBM + XGBoost + CatBoost + FT-Transformer)
+        meta_result: Dict[str, Any] = {}
+        hm = self._get_hybrid_meta()
+        if hm is not None:
+            try:
+                meta_result = hm.classify(
+                    code=code,
+                    headers=headers,
+                    config=config,
+                    rule_findings=rule_findings,
+                    opengrep_findings=opengrep_findings,
+                    use_transformer=use_transformer,
+                )
+            except Exception as exc:
+                logger.debug("HybridMetaClassifier classify skipped: %s", exc)
 
         # Build anomaly list
         anomalies: List[Dict[str, Any]] = []
@@ -1109,6 +1415,12 @@ class VulnMLEngine:
 
         self._scan_count += 1
 
+        meta_backend = (
+            f"hybrid_{meta_result.get('track')}({','.join(meta_result.get('active_models', []))})"
+            if meta_result.get("available")
+            else self.classifier._backend
+        )
+
         return {
             "anomalies": anomalies,
             "predicted_vulns": [
@@ -1125,6 +1437,9 @@ class VulnMLEngine:
             },
             "anomaly_score": round(anomaly_score, 4),
             "is_anomaly": is_anomaly,
+            "risk_probability": round(float(meta_result.get("vulnerability_probability", anomaly_score)), 4),
+            "ml_backend": meta_backend,
+            "meta_result": {k: v for k, v in meta_result.items() if k != "features"} if meta_result else {},
         }
 
     # ------------------------------------------------------------------ #
@@ -1289,16 +1604,24 @@ class VulnMLEngine:
             "vuln_count": self._vuln_count,
             "training_samples": self._training_samples,
             "last_trained": self._last_trained,
+            "available_backends": available_ml_backends(),
             "anomaly_detector": {
                 "trained": self.anomaly_detector._trained,
+                "backend": "sklearn_isolation_forest" if self.anomaly_detector._sk_forest is not None else "builtin_isolation_forest",
                 "n_trees": self.anomaly_detector.n_trees,
                 "threshold": round(self.anomaly_detector._threshold, 4),
                 "buffer_size": len(self.anomaly_detector._data_buffer),
             },
             "classifier": {
                 "trained": self.classifier._trained,
+                "backend": self.classifier._backend,
                 "classes": self.classifier._classes,
                 "buffer_size": len(self.classifier._data_buffer),
+            },
+            "hybrid_meta": {
+                "available": bool(self._get_hybrid_meta() and self._get_hybrid_meta().is_available),
+                "tabular_models": self._hybrid_meta.tabular.active_models if (self._hybrid_meta and self._hybrid_meta.tabular) else [],
+                "full_hybrid_models": self._hybrid_meta.full_hybrid.active_models if (self._hybrid_meta and self._hybrid_meta.full_hybrid) else [],
             },
             "severity_predictor": {
                 "n_predictions": self.severity_predictor._n_predictions,
