@@ -24,7 +24,7 @@ What you will see, in this order:
 
 | Message | Meaning |
 |---|---|
-| `Downloading CVEfixes ...` then `0.5 GB`, `1.0 GB` ... | Downloading, up to 12.7 GB |
+| `Downloading CVEfixes ...` then, every 10 seconds, `3.20 of 12.71 GB (25%) \| 17.80 MB/s \| about 9 min left` | Downloading, with speed and estimated time left |
 | `Checking the download` | Making sure the file is not damaged |
 | `Reading ... (this takes a long time)` | Unpacking. A line appears every 100,000 rows |
 | `Cleaning the data` | Removing untrustworthy examples |

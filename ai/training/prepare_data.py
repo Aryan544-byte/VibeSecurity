@@ -43,6 +43,23 @@ KEEP = {
 
 RETRIES = 60           # with the waits below, several hours of an unavailable server
 LONGEST_WAIT = 600     # seconds
+REPORT_EVERY = 10      # seconds between progress lines
+
+
+def progress_line(done: int, total, new_bytes: int, seconds: float) -> str:
+    """For example: 3.20 of 12.71 GB (25%) | 17.80 MB/s | about 9 min left"""
+    speed = new_bytes / max(seconds, 1e-9)
+    speed_text = f"{speed / 1e6:.2f} MB/s" if speed >= 1e6 else f"{speed / 1e3:.0f} KB/s"
+    if not total:
+        return f"{done / 1e9:.2f} GB | {speed_text}"
+    left = (total - done) / speed if speed else 0
+    if not speed:
+        eta = "waiting for data"
+    elif left >= 5400:
+        eta = f"about {left / 3600:.1f} hours left"
+    else:
+        eta = f"about {max(round(left / 60), 1)} min left"
+    return f"{done / 1e9:.2f} of {total / 1e9:.2f} GB ({done * 100 // total}%) | {speed_text} | {eta}"
 
 
 def _fetch(part: Path, url: str) -> None:
@@ -63,14 +80,16 @@ def _fetch(part: Path, url: str) -> None:
             done = 0  # server ignored the range: start over
         length = response.headers.get("Content-Length")
         expected = done + int(length) if length else None
-        next_report = done + 500_000_000
+        last_time, last_done = time.monotonic(), done
         with open(part, "ab" if done else "wb") as fh:
-            while chunk := response.read(1 << 20):
+            # read1 returns what has arrived, so slow connections still report
+            while chunk := response.read1(1 << 20):
                 fh.write(chunk)
                 done += len(chunk)
-                if done >= next_report:
-                    log(f"  {done / 1e9:.1f} GB")
-                    next_report += 500_000_000
+                now = time.monotonic()
+                if now - last_time >= REPORT_EVERY:
+                    log("  " + progress_line(done, expected, done - last_done, now - last_time))
+                    last_time, last_done = now, done
     if expected and done < expected:
         raise OSError("the connection closed early")
 
