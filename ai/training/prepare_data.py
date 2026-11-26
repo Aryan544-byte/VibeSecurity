@@ -8,12 +8,15 @@ The archive is read as a stream: the full database is never written to disk.
 """
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import re
 import shutil
 import sqlite3
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -38,41 +41,74 @@ KEEP = {
 
 # ---------------------------------------------------------------- download
 
-def download(target: Path) -> None:
-    """Resumable: running again continues where the last attempt stopped."""
-    if target.exists():
-        return
-    part = target.with_suffix(".part")
+RETRIES = 60           # with the waits below, several hours of an unavailable server
+LONGEST_WAIT = 600     # seconds
+
+
+def _fetch(part: Path, url: str) -> None:
+    """One attempt: append to the partial file from where it ends."""
     done = part.stat().st_size if part.exists() else 0
-    request = urllib.request.Request(URL, headers={"User-Agent": "VibeSecurity-training"})
+    request = urllib.request.Request(url, headers={"User-Agent": "VibeSecurity-training"})
     if done:
         request.add_header("Range", f"bytes={done}-")
     log(f"Downloading CVEfixes (about 12.7 GB), starting at {done / 1e9:.2f} GB")
     try:
         response = urllib.request.urlopen(request, timeout=120)
     except urllib.error.HTTPError as e:
-        if e.code != 416:  # 416: nothing left to fetch
-            raise
-        response = None
-    if response:
-        with response:
-            if done and response.status != 206:
-                done = 0  # server ignored the range: start over
-            next_report = done + 500_000_000
-            with open(part, "ab" if done else "wb") as fh:
-                while chunk := response.read(1 << 20):
-                    fh.write(chunk)
-                    done += len(chunk)
-                    if done >= next_report:
-                        log(f"  {done / 1e9:.1f} GB")
-                        next_report += 500_000_000
+        if e.code == 416:  # nothing left to fetch
+            return
+        raise
+    with response:
+        if done and response.status != 206:
+            done = 0  # server ignored the range: start over
+        length = response.headers.get("Content-Length")
+        expected = done + int(length) if length else None
+        next_report = done + 500_000_000
+        with open(part, "ab" if done else "wb") as fh:
+            while chunk := response.read(1 << 20):
+                fh.write(chunk)
+                done += len(chunk)
+                if done >= next_report:
+                    log(f"  {done / 1e9:.1f} GB")
+                    next_report += 500_000_000
+    if expected and done < expected:
+        raise OSError("the connection closed early")
+
+
+def download(target: Path, url: str = URL, md5: str = MD5) -> None:
+    """
+    Resumable: running again continues where the last attempt stopped. A busy
+    or unavailable server is waited for, not treated as a failure.
+    """
+    if target.exists():
+        return
+    part = target.with_suffix(".part")
+    failures = 0
+    while True:
+        before = part.stat().st_size if part.exists() else 0
+        try:
+            _fetch(part, url)
+            break
+        except (OSError, http.client.HTTPException) as e:
+            code = getattr(e, "code", None)
+            if code is not None and code < 500 and code != 429:
+                raise  # a wrong address or refused request will not fix itself
+            # progress since the last failure starts the count again
+            grew = part.exists() and part.stat().st_size > before
+            failures = 1 if grew else failures + 1
+            if failures > RETRIES:
+                raise SystemExit(f"The download server stayed unavailable ({e}). Run again later; "
+                                 "what was downloaded is kept.")
+            wait = min(30 * failures, LONGEST_WAIT)
+            log(f"  Server problem: {e}. Trying again in {wait} seconds (Ctrl+C to stop).")
+            time.sleep(wait)
 
     log("Checking the download")
     digest = hashlib.md5()
     with open(part, "rb") as fh:
         while chunk := fh.read(1 << 22):
             digest.update(chunk)
-    if digest.hexdigest() != MD5:
+    if digest.hexdigest() != md5:
         raise SystemExit(
             "Checksum mismatch. If the download was cut short, run again. "
             f"If it keeps failing, delete {part} and run again."
