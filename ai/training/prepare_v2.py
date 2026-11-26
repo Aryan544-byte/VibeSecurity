@@ -29,8 +29,12 @@ COLUMNS = {
 }
 
 MIN_CHARS = 60
-MAX_CHARS = 2_000          # longer code is cut off by the model, often hiding the fix
-MAX_FUNCTIONS_PER_COMMIT = 5   # a commit changing many functions is rarely all security
+EXTRACT_CHARS = 4_000      # kept in the database, so rules can change without unpacking again
+VISIBLE_CHARS = 1_200      # roughly what the model reads; a later change is invisible to it
+# (most functions a fix commit may change, longest function). Strictest first; a looser
+# level is used only if the stricter one leaves too little data. Only these two quantity
+# limits are loosened. The rules about whether a label can be trusted never are.
+LEVELS = [(5, 2_000), (10, 2_000), (10, 3_000), (20, 4_000)]
 PER_PROJECT = {"train": 150, "val": 60, "test": 60}   # pairs
 MIN_PAIRS = {"train": 500, "val": 60, "test": 60}
 
@@ -72,7 +76,15 @@ def only_version_changed(before: str, after: str) -> bool:
     return blank(before) == blank(after)
 
 
-def make_pairs(rows, audit: collections.Counter) -> list:
+def first_difference(old: str, new: str) -> int:
+    for index, (a, b) in enumerate(zip(old, new)):
+        if a != b:
+            return index
+    return min(len(old), len(new))
+
+
+def make_pairs(rows, audit: collections.Counter, max_per_commit: int = LEVELS[0][0],
+               max_chars: int = LEVELS[0][1]) -> list:
     """rows: (file_change_id, name, before_change, code, language, filename, commit, repo, cwe)."""
     groups = collections.defaultdict(lambda: ([], []))  # key -> (after versions, before versions)
     info = {}
@@ -96,18 +108,20 @@ def make_pairs(rows, audit: collections.Counter) -> list:
             audit["rejected_vendor_test_or_generated_path"] += 1
         elif looks_generated(old) or looks_generated(new):
             audit["rejected_compressed_code"] += 1
-        elif not (MIN_CHARS <= len(old) <= MAX_CHARS and MIN_CHARS <= len(new) <= MAX_CHARS):
+        elif not (MIN_CHARS <= len(old) <= max_chars and MIN_CHARS <= len(new) <= max_chars):
             audit["rejected_too_short_or_too_long"] += 1
         elif fingerprint(old, language) == fingerprint(new, language):
             audit["rejected_only_comments_or_spacing_changed"] += 1
         elif only_version_changed(old, new):
             audit["rejected_only_version_number_changed"] += 1
+        elif first_difference(old, new) > VISIBLE_CHARS:
+            audit["rejected_change_beyond_what_the_model_reads"] += 1
         else:
             candidates.append({"flawed": old, "fixed": new, "language": language, "repo": repo,
                                "commit": commit, "cwe": cwe, "file": filename})
 
     per_commit = collections.Counter(p["commit"] for p in candidates)
-    focused = [p for p in candidates if per_commit[p["commit"]] <= MAX_FUNCTIONS_PER_COMMIT]
+    focused = [p for p in candidates if per_commit[p["commit"]] <= max_per_commit]
     audit["rejected_commit_changed_too_many_functions"] += len(candidates) - len(focused)
 
     # The same code may not appear twice, or with both labels, anywhere
@@ -193,6 +207,22 @@ def write_outputs(splits: dict, audit: collections.Counter, out: Path) -> dict:
     return report
 
 
+def clean_at_strictest_level(rows: list):
+    """Return (splits, audit) from the strictest level that yields enough data."""
+    tried = []
+    for max_per_commit, max_chars in LEVELS:
+        audit: collections.Counter = collections.Counter()
+        splits = split_pairs(make_pairs(rows, audit, max_per_commit, max_chars), audit)
+        tried.append({"max_functions_per_commit": max_per_commit, "max_chars": max_chars,
+                      "pairs": {name: len(pairs) for name, pairs in splits.items()}})
+        if all(len(splits[name]) >= MIN_PAIRS[name] for name in MIN_PAIRS):
+            break
+    for name, value in (("level_used", len(tried)), ("max_functions_per_commit", max_per_commit),
+                        ("max_chars", max_chars)):
+        audit[name] = value
+    return splits, audit, tried
+
+
 # ---------------------------------------------------------------- run
 
 def read_rows(db_path: Path):
@@ -227,11 +257,14 @@ def main() -> None:
         if not archive.exists() and shutil.disk_usage(DATA).free < 30e9:
             raise SystemExit(f"Need about 30 GB free where {DATA} is.")
         download(archive)
-        extract_from_archive(archive, db_path, COLUMNS, MAX_CHARS)
+        extract_from_archive(archive, db_path, COLUMNS, EXTRACT_CHARS)
     log("Cleaning the data")
-    audit: collections.Counter = collections.Counter()
-    pairs = make_pairs(read_rows(db_path), audit)
-    report = write_outputs(split_pairs(pairs, audit), audit, OUT)
+    splits, audit, tried = clean_at_strictest_level(list(read_rows(db_path)))
+    for attempt in tried:
+        log(f"Cleaning level {attempt}")
+    report = write_outputs(splits, audit, OUT)
+    report["levels_tried"] = tried
+    write_json(OUT / "audit.json", report)
     log("Audit: " + json.dumps(report, indent=2))
     log(f"Look through {OUT / 'audit_examples.txt'} to see what the model will learn from.")
     if report["problems"]:

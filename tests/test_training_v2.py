@@ -50,7 +50,7 @@ def test_a_function_without_both_versions_is_not_used():
 
 def test_a_sprawling_commit_is_not_trusted():
     data = []
-    for i in range(v2.MAX_FUNCTIONS_PER_COMMIT + 1):
+    for i in range(v2.LEVELS[0][0] + 1):
         data += rows(old=OLD.replace("get", f"get{i}"), new=NEW.replace("get", f"get{i}"), key=i, name=f"g{i}")
     pairs, audit = pairs_of(data)
     assert pairs == [] and audit["rejected_commit_changed_too_many_functions"] == len(data) // 2
@@ -149,10 +149,40 @@ CREATE TABLE IF NOT EXISTS "cwe_classification" ("cve_id" TEXT, "cwe_id" TEXT);
     ]
     db = tmp_path / "v2.db"
     dump = schema + chr(10).join(inserts) + chr(10)
-    prepare_data.extract(dump.splitlines(keepends=True), db, v2.COLUMNS, v2.MAX_CHARS)
+    prepare_data.extract(dump.splitlines(keepends=True), db, v2.COLUMNS, v2.EXTRACT_CHARS)
     audit = collections.Counter()
     pairs = v2.make_pairs(v2.read_rows(db), audit)
     # two advisories for one commit must not duplicate the functions
     assert len(pairs) == 1 and pairs[0]["cwe"] == "CWE-89" and audit["functions_read"] == 2
     report = v2.write_outputs(v2.split_pairs(pairs, audit), audit, tmp_path / "out")
     assert sum(s["pairs"] for s in report["splits"].values()) == 1
+
+
+def test_a_fix_the_model_cannot_see_is_rejected():
+    long_head = "def f(x):\n" + "    y = x\n" * 130
+    pairs, audit = pairs_of(rows(old=long_head + "    return eval(y)\n", new=long_head + "    return int(y)\n"))
+    assert pairs == [] and audit["rejected_change_beyond_what_the_model_reads"] == 1
+
+
+def many_fixes(per_commit, commits):
+    data = []
+    for c in range(commits):
+        for i in range(per_commit):
+            name = f"g{c}_{i}"
+            data += rows(old=OLD.replace("get", name), new=NEW.replace("get", name), key=name, name=name,
+                         commit=f"c{c}", repo=f"https://x/{c}")
+    return data
+
+
+def test_rules_loosen_only_when_there_is_too_little_data(monkeypatch):
+    monkeypatch.setattr(v2, "MIN_PAIRS", {"train": 1, "val": 0, "test": 0})
+    _, audit, tried = v2.clean_at_strictest_level(many_fixes(per_commit=2, commits=20))
+    assert audit["level_used"] == 1 and len(tried) == 1
+    # eight functions per commit: only the second level accepts them
+    splits, audit, tried = v2.clean_at_strictest_level(many_fixes(per_commit=8, commits=20))
+    assert audit["level_used"] == 2 and splits["train"]
+    # cosmetic changes stay rejected however loose the level
+    cosmetic = rows(new=OLD + "    # note\n")
+    splits, _, tried = v2.clean_at_strictest_level(cosmetic)
+    assert len(tried) == len(v2.LEVELS) and not any(splits.values())
+

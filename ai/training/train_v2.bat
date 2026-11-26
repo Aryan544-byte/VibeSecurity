@@ -14,7 +14,7 @@ venv\Scripts\python train.py %OPTIONS% %*
 if errorlevel 4 goto :failed
 if errorlevel 3 goto :eof
 if errorlevel 1 goto :failed
-venv\Scripts\python evaluate.py --name codebert-v2 --data v2 || goto :failed
+venv\Scripts\python evaluate.py --name codebert-v2 --data v2 %* || goto :failed
 echo.
 echo Finished. See runs\codebert-v2\test_report.json
 goto :eof
