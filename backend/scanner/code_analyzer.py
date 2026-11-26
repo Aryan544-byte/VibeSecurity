@@ -332,18 +332,34 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
                 dangerous_html_match = None
 
     if dangerous_html_match:
+        # The nearest preceding JSX tag the prop is set on. A <style> tag's
+        # content is parsed as CSS, not run as HTML/JS, so it cannot execute a
+        # classic injected <script>; a common, accepted pattern (used by many
+        # UI libraries) injects code-generated CSS this way. Still worth a
+        # look (CSS can still leak data via url()), just not HIGH-severity XSS.
+        before_tag = code[max(0, dangerous_html_match.start() - 300):dangerous_html_match.start()]
+        enclosing_tag = re.search(r'<([a-zA-Z][\w.]*)\b[^<]*$', before_tag, re.DOTALL)
+        is_style_tag = bool(enclosing_tag) and enclosing_tag.group(1).lower() == "style"
         findings.append({
             "id": "dangerous_set_inner_html",
             "name": "dangerouslySetInnerHTML Used — Potential XSS",
-            "severity": "high",
-            "category": "Cross-Site Scripting (XSS)",
+            "severity": "medium" if is_style_tag else "high",
+            "category": "Cross-Site Scripting (XSS)" if not is_style_tag else "CSS Injection",
             "technical": (
+                "dangerouslySetInnerHTML is used on a <style> tag, so the content is parsed as CSS "
+                "rather than run as HTML or JavaScript. Still confirm the CSS text is not built from "
+                "user input: malicious CSS can exfiltrate data via url() or attribute selectors."
+                if is_style_tag else
                 "dangerouslySetInnerHTML is used in this component. "
                 "React's XSS protection is bypassed when using this prop. "
                 "If the HTML content comes from any user-controlled source or external API, "
                 "malicious scripts can be injected and executed in users' browsers."
             ),
             "business": (
+                "Lower risk than a typical HTML sink, but if user input ever reaches this CSS, "
+                "an attacker can style the page to trick or track users. Confirm the value is built "
+                "only from fixed, code-defined configuration."
+                if is_style_tag else
                 "If any user-controlled data reaches dangerouslySetInnerHTML, "
                 "attackers can inject scripts that steal session tokens, redirect users to "
                 "phishing pages, or take over accounts. "
@@ -363,7 +379,10 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         })
 
     # ── 8. NEW: eval() with variable input ───────────────────────────────────
-    eval_match = re.search(r'\beval\s*\(\s*(?!["\'])', code)
+    # (?<!\.) excludes a member call like model.eval() or df.eval() (PyTorch,
+    # pandas, ...): the dangerous case is the bare builtin eval(), not a method
+    # that merely happens to share its name.
+    eval_match = re.search(r'(?<!\.)\beval\s*\(\s*(?!["\'])', code)
     if eval_match:
         findings.append({
             "id": "eval_with_variable",
@@ -393,14 +412,22 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         })
 
     # ── 9. NEW: SQL string concatenation ─────────────────────────────────────
+    # Require an actual SQL shape (FROM / INTO / SET / TABLE) after the verb, not
+    # just the bare word: "Select" or "Delete" alone also appear in ordinary
+    # English UI text (e.g. an aria-label like `Select row ${id}`), which matched
+    # here before and was never a SQL query.
+    _sql_shape = (
+        r'(?:SELECT\s+[\w*,.\s]+?\s+FROM|INSERT\s+INTO|UPDATE\s+[\w."]+\s+SET|'
+        r'DELETE\s+FROM|DROP\s+(?:TABLE|DATABASE|INDEX))'
+    )
     sql_injection_match = re.search(
-        r'["\`](SELECT|INSERT|UPDATE|DELETE|DROP)\s[^"]+["\`]\s*\+\s*\w',
+        rf'["\`]{_sql_shape}\b[^"\`]*["\`]\s*\+\s*\w',
         code, re.IGNORECASE
     )
     if not sql_injection_match:
         # Also catch template literals with SQL
         sql_injection_match = re.search(
-            r'`(SELECT|INSERT|UPDATE|DELETE)\s[^`]*\$\{(?!params\[|sanitize|escape)',
+            rf'`{_sql_shape}\b[^`]*\$\{{(?!params\[|sanitize|escape)',
             code, re.IGNORECASE
         )
 
