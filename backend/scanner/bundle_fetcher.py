@@ -16,6 +16,7 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
     """
     result = {
         "js_content": "",
+        "html_content": "",
         "bundle_urls": [],
         "network_requests": [],
         "response_headers": {},
@@ -78,6 +79,7 @@ async def fetch_bundles(url: str) -> Dict[str, Any]:
 
             # Get page HTML to find JS bundle URLs
             html_content = await page.content()
+            result["html_content"] = html_content[:500_000]  # for passive, read-only HTML checks
 
             # Extract JS bundle URLs from HTML
             js_urls = extract_js_urls(html_content, url)

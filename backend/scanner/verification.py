@@ -17,7 +17,7 @@ _PROVEN_PREFIXES = ("rls_disabled_", "path_traversal_confirmed_", "s3_open_bucke
 _OBSERVED_IDS = ("no_https", "cors_wildcard", "missing_csp", "missing_x_frame", "missing_content_type_options",
                  "csp_quality_weak", "missing_referrer_policy", "unsafe_referrer_policy", "mixed_content",
                  "http_trace_enabled", "dangerous_http_methods_allowed", "cors_misconfig")
-_OBSERVED_PREFIXES = ("missing_", "cookie_missing_flags_")
+_OBSERVED_PREFIXES = ("missing_", "cookie_missing_flags_", "no_rate_limit_")
 _RANK = {PROVEN: 0, OBSERVED: 1, SUSPECTED: 2}
 _SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
