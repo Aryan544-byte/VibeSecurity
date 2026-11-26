@@ -82,6 +82,8 @@ Nothing is connected to your scanner unless it passes and you agree.
 
 | Message | What to do |
 |---|---|
+| `Server problem: ... Trying again` | Nothing: the dataset server is busy and the script waits and retries. You can press `Ctrl+C` and try later |
+| `HTTP Error 503` and the script stops | You have an older copy of the script; run the command again |
 | `Need about 30 GB free` | Free space on D: and run again |
 | `Less than 3 GB free on this drive` | Same |
 | `Checksum mismatch` | Delete `CVEfixes_v1.0.8.part` in `ai\training\data`, run again |

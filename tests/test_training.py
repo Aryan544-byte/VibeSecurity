@@ -1,4 +1,5 @@
 """Checks the training plumbing on made-up data. No real model is trained."""
+import hashlib
 import sqlite3
 import sys
 from pathlib import Path
@@ -74,6 +75,67 @@ def test_one_project_cannot_dominate_the_score():
     kept = prepare_data.cap_per_project(rows, 10)
     assert sum(r["repo"] == "big" for r in kept) == 10 and sum(r["repo"] == "small" for r in kept) == 1
     assert kept == prepare_data.cap_per_project(list(reversed(rows)), 10)
+
+
+PAYLOAD = bytes(range(256)) * 2000
+
+
+def flaky_server(monkeypatch, script):
+    """A local server that follows a script of failures, then answers byte ranges."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            header = self.headers.get("Range")
+            start = int(header[6:-1]) if header else 0
+            asked.append(start)
+            step = script.pop(0) if script else "ok"
+            if isinstance(step, int):
+                self.send_response(step)
+                self.end_headers()
+                return
+            body = PAYLOAD[start:]
+            self.send_response(206 if header else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:100_000] if step == "cut" else body)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setattr(prepare_data, "log", lambda message: None)
+    monkeypatch.setattr(prepare_data.time, "sleep", lambda seconds: None)
+    return httpd, f"http://127.0.0.1:{httpd.server_port}/f", asked
+
+
+def test_download_waits_out_server_errors_and_resumes(tmp_path, monkeypatch):
+    httpd, url, asked = flaky_server(monkeypatch, [503, "cut", 503, 429])
+    prepare_data.download(tmp_path / "a.zip", url, hashlib.md5(PAYLOAD).hexdigest())
+    httpd.shutdown()
+    assert (tmp_path / "a.zip").read_bytes() == PAYLOAD
+    assert asked[0] == 0 and asked[-1] == 100_000  # continued, did not restart
+
+
+def test_download_gives_up_on_a_refused_request_and_after_too_many_errors(tmp_path, monkeypatch):
+    import urllib.error
+
+    httpd, url, asked = flaky_server(monkeypatch, [404])
+    with pytest.raises(urllib.error.HTTPError):
+        prepare_data.download(tmp_path / "a.zip", url, "x")
+    assert len(asked) == 1
+    httpd.shutdown()
+    monkeypatch.setattr(prepare_data, "RETRIES", 3)
+    httpd, url, asked = flaky_server(monkeypatch, [503] * 10)
+    with pytest.raises(SystemExit, match="unavailable"):
+        prepare_data.download(tmp_path / "b.zip", url, "x")
+    assert len(asked) == 4 and not (tmp_path / "b.zip").exists()
+    httpd.shutdown()
 
 
 def test_a_project_stays_in_one_split():
