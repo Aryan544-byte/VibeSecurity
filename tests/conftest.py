@@ -10,7 +10,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "backend")]
 for name in ("RESEND_API_KEY", "GROQ_API_KEY", "LEMON_SQUEEZY_API_KEY",
              "LEMON_SQUEEZY_WEBHOOK_SECRET", "SUPABASE_URL", "SUPABASE_ANON_KEY",
              "SUPABASE_SERVICE_ROLE_KEY", "VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY",
-             "AI_ADMIN_TOKEN", "ALLOW_PRIVATE_SCAN_TARGETS"):
+             "AI_ADMIN_TOKEN", "ALLOW_PRIVATE_SCAN_TARGETS", "MODEL_SERVICE_URL", "MODEL_SERVICE_TOKEN"):
     os.environ[name] = ""
 
 # Tests do not load the real trained model; its own tests replace it

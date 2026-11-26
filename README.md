@@ -120,9 +120,16 @@ which functions to read first (that benefit has not been measured). `CODE_MODEL_
 off. It needs `pip install -r backend/requirements-model.txt` and about 800 MB of memory; without
 them scans simply run without it. The model files in `ai/models/` are not in git.
 
+Instead of running it on the paid website server, it can run for free on your own computer, with
+the website calling out to it through a tunnel: see
+[ai/training/RUN_MODEL_ON_YOUR_PC.md](ai/training/RUN_MODEL_ON_YOUR_PC.md). Set `MODEL_SERVICE_URL`
+and `MODEL_SERVICE_TOKEN` on the website's server to use this instead of `CODE_MODEL_ENABLED`; if
+your computer is off, scans simply run without the hint.
+
 Attribution: trained on [CVEfixes](https://zenodo.org/records/13118970) (Bhandari, Naseer, Moonen;
-CC BY 4.0). Base model `microsoft/codebert-base`; its model page states no licence, so confirm the
-terms before commercial use.
+CC BY 4.0). Base model `microsoft/codebert-base`: its
+[GitHub repository](https://github.com/microsoft/CodeBERT) states MIT, but that licence text does
+not say whether it covers the trained weights, so confirm before commercial use.
 
 ## AI Review
 
