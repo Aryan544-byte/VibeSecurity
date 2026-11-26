@@ -13,6 +13,7 @@ from scanner.env_analyzer import analyze_env_names
 from scanner.firebase_analyzer import analyze_firebase_rules
 from scanner.opengrep import analyze_files, superseded
 from scanner import code_model
+from scanner.ai_analyzer import verify_suspected_findings
 from scanner.rls_analyzer import analyze_rls_policies
 from scanner.schema_analyzer import analyze_schema
 from scanner.secret_scanner import scan_for_secrets
@@ -188,6 +189,12 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
         ai = await review(sources, model["flagged"])
         findings.extend(_finding({**f, "id": "ai_suspected"}, f["file"]) | {"title": f["name"], "id": f["id"]}
                         for f in ai["findings"])
+    # Second-pass LLM false-positive filter on unconfirmed code findings when Groq/Ollama is active
+    findings, fp_meta = await verify_suspected_findings(
+        findings,
+        code_sources=sources,
+        target_url=f"https://github.com/{owner}/{name}",
+    )
     # actively exploited flaws first, then by severity
     findings.sort(key=lambda f: (not f.get("actively_exploited"), -WEIGHTS.get(f["severity"], 0)))
 
@@ -227,5 +234,6 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
         "deep_analysis": deep["status"],
         "ai_review": ai["status"] if ai else None,
         "code_model": model["status"],
+        "ai_fp_filtered": fp_meta.get("suppressed", 0) + fp_meta.get("downgraded", 0),
         "ci_configured": any(c and "vibesecurity" in c.lower() for _, c in workflow_files),
     }

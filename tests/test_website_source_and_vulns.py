@@ -402,3 +402,213 @@ def test_cross_site_false_positive_hardening():
     packed_chars = "".join(chr(c) for c in range(33, 126)) * 4
     assert ent.calculate_entropy(packed_chars) >= 6.1
     assert any(f["type"] == "high_entropy_script" for f in ent.detect_obfuscation(packed_chars))
+
+
+def test_url_scan_runs_code_model_when_available_and_falls_back(monkeypatch):
+    import scanner.code_model as cm
+    import scanner.url_scanner as us
+
+    src = "export function renderItem(x) { return String(x).trim() + ' ok ' + x; }\n"
+    sourcemap = json.dumps({
+        "version": 3,
+        "sources": ["src/utils/render.ts"],
+        "sourcesContent": [src],
+        "mappings": "AAAA",
+    })
+    encoded = base64.b64encode(sourcemap.encode()).decode()
+    bundle_js = f"console.log(1);\n//# sourceMappingURL=data:application/json;base64,{encoded}"
+
+    async def fake_bundles(_url):
+        return {
+            "html_content": "<html><head><title>App</title></head><body></body></html>",
+            "bundle_files": {"https://8.8.8.8/app.js": bundle_js},
+            "bundle_urls": ["https://8.8.8.8/app.js"],
+            "inline_scripts": [],
+            "js_content": bundle_js,
+            "response_headers": {
+                "Strict-Transport-Security": "max-age=31536000",
+                "X-Frame-Options": "DENY",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'self'",
+                "Referrer-Policy": "strict-origin-when-cross-origin",
+            },
+            "final_url": "https://8.8.8.8/",
+            "error": None,
+        }
+
+    async def no_items(*a, **kw):
+        return []
+
+    monkeypatch.setattr(us, "fetch_bundles", fake_bundles)
+    monkeypatch.setattr(us, "run_passive_probes", no_items)
+    monkeypatch.setattr(us, "run_passive_checks", no_items)
+    monkeypatch.setattr(us, "check_ai_available", lambda: asyncio.sleep(0, result=False))
+    monkeypatch.setattr("api.ai_routes.get_ai_engine", lambda: (_ for _ in ()).throw(RuntimeError("skip")))
+
+    # 1. Model active: emits hint without altering risk_score, plus optional review callback works
+    seen_files = []
+
+    def mock_review(files):
+        seen_files.append(files)
+        return {
+            "status": "ok",
+            "findings": [{
+                "id": "model_hint:src/utils/render.ts:1",
+                "name": "[Experimental model] Worth a second look: src/utils/render.ts line 1",
+                "severity": "info",
+                "category": "Experimental model hint",
+                "technical": "hint",
+                "business": "check",
+                "evidence": "src/utils/render.ts:1: export function renderItem",
+                "file": "src/utils/render.ts",
+            }],
+            "flagged": [{"file": "src/utils/render.ts", "first": 1}],
+        }
+
+    monkeypatch.setattr(cm, "review", mock_review)
+
+    async def mock_llm_review(files, flagged):
+        return {
+            "status": "ok",
+            "findings": [{
+                "id": "ai_suspected:src/utils/render.ts:1",
+                "name": "[Suspected] Check render",
+                "severity": "low",
+                "category": "AI review",
+                "technical": "detail",
+                "business": "impact",
+                "evidence": "src/utils/render.ts:1",
+                "file": "src/utils/render.ts",
+                "fix": "safe",
+            }],
+        }
+
+    res_model_only = asyncio.run(us.run_url_scan("https://8.8.8.8", active=False))
+    res_active = asyncio.run(us.run_url_scan("https://8.8.8.8", active=False, review=mock_llm_review))
+    assert res_active["code_model"] == "ok"
+    assert res_active["ai_review"] == "ok"
+    assert seen_files and "src/utils/render.ts" in seen_files[0]
+    hint_ids = [f["id"] for f in res_active["findings"]]
+    assert "model_hint:src/utils/render.ts:1" in hint_ids
+
+    # 2. Model service offline/unavailable: normal scan succeeds cleanly with code_model == "unavailable"
+    monkeypatch.setattr(cm, "review", lambda _files: {"status": "unavailable", "findings": [], "flagged": []})
+    res_offline = asyncio.run(us.run_url_scan("https://8.8.8.8", active=False))
+    assert res_offline["status"] == "complete"
+    assert res_offline["code_model"] == "unavailable"
+    assert not any(f["id"].startswith("model_hint") for f in res_offline["findings"])
+    # model_hint adds 0 to risk_score; optional low AI finding adds exactly +3
+    assert res_model_only["risk_score"] == res_offline["risk_score"]
+    assert res_active["risk_score"] == res_offline["risk_score"] + 3
+
+
+def test_second_pass_llm_verifier_and_ollama_fallback(monkeypatch):
+    from scanner.ai_analyzer import verify_suspected_findings
+
+    secret = "sk_" + "live_" + "Xy98Zw76" * 4
+    findings = [
+        {
+            "id": "common_path_exposure",
+            "title": "Sensitive File Exposed: /.env",
+            "severity": "critical",
+            "category": "Information Disclosure",
+            "technical_detail": "Exposed .env",
+            "verification": "proven",
+        },
+        {
+            "id": "js_dangerous_set_inner_html",
+            "title": "dangerouslySetInnerHTML Used",
+            "severity": "high",
+            "category": "Cross-Site Scripting (XSS)",
+            "technical_detail": "Sanitized before render",
+            "location": "src/View.tsx",
+            "evidence": "DOMPurify",
+            "verification": "suspected",
+        },
+        {
+            "id": "ssrf_potential_endpoints",
+            "title": "Potential SSRF Risk",
+            "severity": "medium",
+            "category": "Server-Side Request Forgery",
+            "technical_detail": "Route keyword guess",
+            "evidence": f"token={secret}",
+            "verification": "suspected",
+        },
+        {
+            "id": "js_dom_xss_url_sink",
+            "title": "DOM XSS Flow",
+            "severity": "high",
+            "category": "Cross-Site Scripting (XSS)",
+            "technical_detail": "location.search reaches innerHTML",
+            "verification": "suspected",
+        },
+    ]
+
+    # Without Groq/Ollama configured -> immediate safe fallback, untouched findings
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    monkeypatch.delenv("OLLAMA_URL", raising=False)
+    monkeypatch.setenv("OLLAMA_ENABLED", "0")
+    unchanged, meta_off = asyncio.run(verify_suspected_findings(findings))
+    assert meta_off["status"] == "unavailable" and len(unchanged) == 4
+
+    # With Groq enabled -> suppresses high-confidence FP, downgrades mid-confidence FP, preserves proven & confirmed
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    seen_payloads = []
+
+    def groq_handler(request: httpx.Request):
+        body = request.content.decode()
+        seen_payloads.append(body)
+        resp = {
+            "reviews": [
+                {"index": 0, "verdict": "false_positive", "confidence": 0.93, "reason": "Sanitized with DOMPurify."},
+                {"index": 1, "verdict": "false_positive", "confidence": 0.72, "reason": "Likely non-SSRF route name."},
+                {"index": 2, "verdict": "confirmed", "confidence": 0.91, "reason": "Unescaped query flows into innerHTML."},
+            ]
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(resp)}}]})
+
+    filtered, meta_groq = asyncio.run(
+        verify_suspected_findings(
+            findings,
+            code_sources={"src/View.tsx": "export const View = ({ html }) => DOMPurify(html);"},
+            target_url="https://8.8.8.8",
+            transport=httpx.MockTransport(groq_handler),
+        )
+    )
+    assert meta_groq["status"] == "ok" and meta_groq["provider"] == "groq"
+    assert meta_groq["suppressed"] == 1 and meta_groq["downgraded"] == 1
+    assert secret not in seen_payloads[0]
+    assert "common_path_exposure" not in seen_payloads[0]  # proven finding was never sent/modified
+    by_id = {f["id"]: f for f in filtered}
+    assert by_id["common_path_exposure"]["severity"] == "critical"
+    assert "js_dangerous_set_inner_html" not in by_id
+    assert by_id["ssrf_potential_endpoints"]["severity"] == "info"
+    assert by_id["ssrf_potential_endpoints"]["ai_false_positive"] is True
+    assert by_id["js_dom_xss_url_sink"]["severity"] == "high"
+    assert "Unescaped query" in by_id["js_dom_xss_url_sink"]["ai_reasoning"]
+
+    # Local Ollama fallback works when GROQ_API_KEY is absent and OLLAMA_MODEL is configured
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5-coder:3b")
+
+    def ollama_handler(request: httpx.Request):
+        assert request.url.path == "/api/chat"
+        return httpx.Response(200, json={
+            "message": {"content": json.dumps({"reviews": [{"index": 0, "verdict": "false_positive", "confidence": 0.9, "reason": "Safe."}]})}
+        })
+
+    ol_filtered, ol_meta = asyncio.run(
+        verify_suspected_findings(
+            [findings[1]],
+            target_url="https://8.8.8.8",
+            transport=httpx.MockTransport(ollama_handler),
+        )
+    )
+    assert ol_meta["status"] == "ok" and ol_meta["provider"] == "ollama" and ol_filtered == []
+
+    # Fail-open on LLM HTTP 500
+    keep_all, err_meta = asyncio.run(
+        verify_suspected_findings(findings, transport=httpx.MockTransport(lambda r: httpx.Response(500)))
+    )
+    assert err_meta["status"] == "failed" and len(keep_all) == 4

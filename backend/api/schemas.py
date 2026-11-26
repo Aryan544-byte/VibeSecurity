@@ -4,6 +4,7 @@ from typing import Optional, List
 
 class ScanRequest(BaseModel):
     url: str
+    ai_review: bool = False  # sends redacted source-map/readable scripts to Groq if signed in
 
     model_config = ConfigDict(json_schema_extra={
             "example": {
@@ -24,6 +25,8 @@ class FindingResponse(BaseModel):
     fix_available: bool = False
     fix_code: Optional[str] = None
     verification: str = "suspected"
+    ai_reasoning: Optional[str] = None
+    ai_false_positive: Optional[bool] = None
 
 
 class ScanResponse(BaseModel):
@@ -42,6 +45,9 @@ class ScanResponse(BaseModel):
     endpoints_discovered: int
     supabase_detected: bool
     scan_mode: str = "passive"
+    code_model: Optional[str] = None
+    ai_review: Optional[str] = None
+    ai_fp_filtered: int = 0
 
 
 class CodeScanRequest(BaseModel):

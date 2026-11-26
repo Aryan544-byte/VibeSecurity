@@ -14,18 +14,18 @@ from scanner.cloud_storage_tester import audit_cloud_storage
 from scanner.vulnerability_scanner import run_passive_checks, run_vulnerability_scans
 from scanner.sca_scanner import run_sca_scan
 from scanner.js_source_analyzer import run_website_source_analysis
-from scanner import verification
+from scanner import code_model, verification
 from scanner.ai_discovery import redact_text
 from utils.logger import get_logger
 from utils.net_guard import is_public_url_async
 from utils.helpers import calculate_risk_score, clean_url, is_valid_url
 # Add at top of url_scanner.py
-from scanner.ai_analyzer import check_ai_available
+from scanner.ai_analyzer import check_ai_available, verify_suspected_findings
 
 logger = get_logger(__name__)
 
 
-async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
+async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str, Any]:
     """
     Master scan orchestrator.
     Passive checks read only what any visitor's browser loads. Active checks
@@ -93,6 +93,60 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
                 fix_code=f.get("fix_code"),
             ))
             existing_ids.add(f.get("id"))
+
+    # ── Step 2.6: Experimental Code Model & Optional LLM Source Review ────────
+    # Runs on recovered source-map files & unminified scripts when available;
+    # immediately returns "unavailable" with zero delay if model/PC is offline.
+    model_sources: Dict[str, str] = {}
+    for vpath, src_text in (source_analysis.get("recovered_sources") or {}).items():
+        clean_name = vpath.split("::", 1)[-1]
+        model_sources[clean_name] = src_text
+    for sname, stext in (source_analysis.get("readable_scripts") or {}).items():
+        model_sources.setdefault(sname, stext)
+
+    model_res: Dict[str, Any] = {"status": "nothing_to_review", "findings": [], "flagged": []}
+    if model_sources:
+        try:
+            model_res = await asyncio.to_thread(code_model.review, model_sources)
+            for mf in model_res.get("findings", []):
+                if mf.get("id") not in existing_ids:
+                    all_findings.append(_format_finding(
+                        verification_level=verification.SUSPECTED,
+                        id=mf["id"],
+                        title=mf.get("name", "[Experimental model] Hint"),
+                        severity=mf.get("severity", "info"),
+                        category=mf.get("category", "Experimental model hint"),
+                        technical=mf.get("technical", ""),
+                        business=mf.get("business", ""),
+                        location=mf.get("file"),
+                        evidence=mf.get("evidence"),
+                    ))
+                    existing_ids.add(mf.get("id"))
+        except Exception as cm_exc:
+            logger.debug(f"Code model website step skipped: {cm_exc}")
+
+    ai_rev = None
+    if review and model_sources:
+        try:
+            ai_rev = await review(model_sources, model_res.get("flagged"))
+            for rf in ai_rev.get("findings", []):
+                if rf.get("id") not in existing_ids:
+                    all_findings.append(_format_finding(
+                        verification_level=verification.SUSPECTED,
+                        id=rf["id"],
+                        title=rf.get("name", "[Suspected] AI Finding"),
+                        severity=rf.get("severity", "medium"),
+                        category=rf.get("category", "AI review"),
+                        technical=rf.get("technical", ""),
+                        business=rf.get("business", ""),
+                        location=rf.get("file"),
+                        evidence=rf.get("evidence"),
+                        fix_available=bool(rf.get("fix")),
+                        fix_code=rf.get("fix"),
+                    ))
+                    existing_ids.add(rf.get("id"))
+        except Exception as rev_exc:
+            logger.warning(f"Optional website LLM review skipped: {rev_exc}")
 
     # ── Step 3: Audit HTTP headers ────────────────────────────────────────────
     logger.info("Step 3/6 — Auditing HTTP headers")
@@ -250,6 +304,7 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
             headers=response_headers,
             js_bundles=ai_bundles,
             scan_type="web",
+            rule_findings=all_findings,
         )
         existing_ids = {f.get("id") for f in all_findings}
         for af in ai_result.get("findings", []):
@@ -267,6 +322,18 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
                 existing_ids.add(af.get("id"))
     except Exception as ai_exc:
         logger.warning(f"AI/ML engine step skipped due to error: {ai_exc}")
+
+    # ── Step 12: Second-Pass LLM False-Positive Filter ──────────────────────
+    # Triage suspected heuristic alerts when Groq/Ollama is configured; safe no-op otherwise.
+    fp_meta: Dict[str, Any] = {"status": "unavailable", "suppressed": 0, "downgraded": 0}
+    try:
+        all_findings, fp_meta = await verify_suspected_findings(
+            all_findings,
+            code_sources=model_sources or None,
+            target_url=url,
+        )
+    except Exception as fp_exc:
+        logger.debug(f"Second-pass FP verifier skipped: {fp_exc}")
 
     # ── Build final result ────────────────────────────────────────────────────
     duration = round(time.monotonic() - start_time, 2)
@@ -289,15 +356,18 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
         "js_bundles_scanned": len(bundle_urls),
         "endpoints_discovered": endpoint_data.get("total_count", 0),
         "supabase_detected": rls_result.get("supabase_found", False),
+        "code_model": model_res.get("status"),
+        "ai_review": ai_rev.get("status") if ai_rev else None,
+        "ai_fp_filtered": fp_meta.get("suppressed", 0) + fp_meta.get("downgraded", 0),
     }
 
-   # ── Check AI availability ─────────────────────────────────────────────────
+    # ── Check AI availability ─────────────────────────────────────────────────
     ai_ready = await check_ai_available()
     result["ai_available"] = ai_ready
     result["ai_note"] = (
-        "AI fix suggestions available — call /api/v1/scan/ai-enhance with findings"
+        "AI verification & fix suggestions active"
         if ai_ready else
-        "Start Ollama to enable AI fix suggestions"
+        "Configure GROQ_API_KEY or local Ollama (OLLAMA_MODEL) to enable AI verification & fixes"
     )
 
     logger.info(
@@ -333,8 +403,9 @@ def _format_finding(
 
 def _calculate_score(findings: list) -> int:
     weights = {"critical": 25, "high": 15, "medium": 8, "low": 3, "info": 1}
-    score = sum(weights.get(f["severity"], 0) for f in findings)
-    return min(score, 100)
+    # Experimental model hints never alter risk score
+    filtered = [f for f in findings if not str(f.get("id", "")).startswith("model_hint")]
+    return min(sum(weights.get(f.get("severity", "info"), 0) for f in filtered), 100)
 
 
 def _risk_level(score: int) -> str:

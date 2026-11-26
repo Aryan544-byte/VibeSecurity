@@ -1,0 +1,6 @@
+# Optional modern tabular ML + FT-Transformer stacking runtime.
+# When omitted in minimal cloud builds, ai/ml_engine.py falls back to its built-in engine.
+lightgbm>=4.5
+xgboost>=2.1
+catboost>=1.2
+scikit-learn>=1.5
