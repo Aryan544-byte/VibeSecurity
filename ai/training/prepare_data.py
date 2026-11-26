@@ -99,28 +99,29 @@ def statements(lines):
 _TARGET = re.compile(r"""^(CREATE TABLE|INSERT INTO)\s+(?:IF NOT EXISTS\s+)?["`\[]?(\w+)""", re.IGNORECASE)
 
 
-def extract(lines, db_path: Path) -> dict:
+def extract(lines, db_path: Path, keep: dict = None, max_chars: int = MAX_CHARS) -> dict:
     """Copy only the needed columns of the needed tables into a small database."""
+    keep = keep or KEEP
     tmp = db_path.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
     out = sqlite3.connect(tmp)
     scratch = sqlite3.connect(":memory:")
-    for table, columns in KEEP.items():
+    for table, columns in keep.items():
         out.execute(f"CREATE TABLE {table} ({', '.join(columns)})")
-    counts = dict.fromkeys(KEEP, 0)
+    counts = dict.fromkeys(keep, 0)
     seen = 0
     wanted_files = set()  # ids of Python, JavaScript and TypeScript files
 
     for statement in statements(lines):
         match = _TARGET.match(statement)
-        if not match or match.group(2).lower() not in KEEP:
+        if not match or match.group(2).lower() not in keep:
             continue
         table = match.group(2).lower()
         # sqlite3 refuses a statement containing a null character
         scratch.execute(statement.replace(chr(0), ""))
         if match.group(1).upper() != "INSERT INTO":
             continue
-        columns = KEEP[table]
+        columns = keep[table]
         rows = scratch.execute(f"SELECT {', '.join(columns)} FROM {table}").fetchall()
         scratch.execute(f"DELETE FROM {table}")
         if table == "file_change":
@@ -130,7 +131,7 @@ def extract(lines, db_path: Path) -> dict:
             # Drop what could never become a sample, or the database grows past the disk.
             # A dump lists one table after another, file_change before method_change.
             rows = [r for r in rows
-                    if r[2] and MIN_CHARS <= len(r[2]) <= MAX_CHARS
+                    if r[2] and MIN_CHARS <= len(r[2]) <= max_chars
                     and (not wanted_files or r[1] in wanted_files)]
         out.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(columns))})", rows)
         counts[table] += len(rows)
@@ -152,7 +153,7 @@ def extract(lines, db_path: Path) -> dict:
     return counts
 
 
-def extract_from_archive(archive: Path, db_path: Path) -> None:
+def extract_from_archive(archive: Path, db_path: Path, keep: dict = None, max_chars: int = MAX_CHARS) -> None:
     with zipfile.ZipFile(archive) as zf:
         members = [n for n in zf.namelist() if n.lower().endswith(".sql.gz")]
         if not members:
@@ -160,7 +161,7 @@ def extract_from_archive(archive: Path, db_path: Path) -> None:
         log(f"Reading {members[0]} (this takes a long time)")
         with zf.open(members[0]) as raw, gzip.GzipFile(fileobj=raw) as unzipped:
             text = io.TextIOWrapper(unzipped, encoding="utf-8", errors="replace", newline="")
-            log(f"Extracted: {extract(text, db_path)}")
+            log(f"Extracted: {extract(text, db_path, keep, max_chars)}")
 
 
 # ---------------------------------------------------------------- samples

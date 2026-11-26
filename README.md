@@ -157,6 +157,14 @@ D:\Scanner\VibeSecurity\ai\training\train.bat
 Before using a trained model commercially: CVEfixes data is CC BY 4.0 (credit the authors), and
 the `codebert-base` model page states no licence.
 
+### Version 2
+
+Version 1 memorised its training data and flagged 83% of clean code on unseen projects.
+`ai/training/train_v2.bat` uses only trustworthy before/after pairs, freezes the lower layers and
+is judged against a pass mark fixed in `evaluate.py` before training. It downloads the dataset again
+if needed. Read `ai/training/data/v2/audit.json` and `audit_examples.txt`. Do not connect a model
+that has not passed.
+
 ## Monetization
 
 | Tier | Price | Features |
