@@ -205,7 +205,23 @@ class VulnKnowledgeBase:
         if total == 0:
             self._seed_initial_data()
         else:
+            self._sync_updated_seed_signatures()
             self._rebuild_indexes()
+
+    def _sync_updated_seed_signatures(self) -> None:
+        """Ensure known over-broad legacy seed signatures in an existing DB are refreshed."""
+        updated = {
+            "KB-XSS-007": r"""(?<!innerHTML=')(?<!innerHTML=")(?<!innerHTML=`)(?:<\s*script\b[^>]*>(?!<\\/script>)|<\s*(?:img|svg|body|iframe)\b[^>]*\bon(?:error|load|mouseover|focus)\s*=)""",
+            "KB-CRYPTO-001": r"""(?:token|secret|password|otp|reset|nonce|csrf|session_?id|api_?key)[^;\n]{0,80}Math\.random\s*\(\s*\)|Math\.random\s*\(\s*\)[^;\n]{0,80}(?:token|secret|password|otp|reset|nonce|csrf|session_?id|api_?key)""",
+            "KB-PROTO-001": r"""(?:\[\s*['"]__proto__['"]\s*\]\s*=|\.__proto__\s*=|['"]__proto__['"]\s*:|constructor\s*\[\s*['"]prototype['"]\s*\]\s*=|constructor\.prototype\s*\[[^\]]+\]\s*=)""",
+            "KB-MISC-010": r"""Content-Security-Policy:(?:[^\r\n]*;\s*)?(?:script-src|default-src)\b[^;\r\n]*'(?:unsafe-inline|unsafe-eval)'""",
+        }
+        with self._connect() as conn:
+            for vid, sig in updated.items():
+                conn.execute(
+                    "UPDATE vulnerabilities SET detection_signature = ? WHERE id = ?",
+                    (sig, vid),
+                )
 
     def _rebuild_indexes(self) -> None:
         """Rebuild in-memory IDF weights and compiled regex signature cache."""
@@ -1013,7 +1029,7 @@ class VulnKnowledgeBase:
                 "severity": "high",
                 "attack_vector": "web",
                 "affected_software": "Web Applications",
-                "detection_signature": r"""<\s*script\b[^>]*>|<\s*(?:img|svg|body|iframe)\b[^>]*\bon(?:error|load|mouseover|focus)\s*=""",
+                "detection_signature": r"""(?<!innerHTML=')(?<!innerHTML=")(?<!innerHTML=`)(?:<\s*script\b[^>]*>(?!<\\/script>)|<\s*(?:img|svg|body|iframe)\b[^>]*\bon(?:error|load|mouseover|focus)\s*=)""",
                 "remediation": "Context-aware output encoding and strict Content-Security-Policy (CSP).",
                 "confidence": 0.93,
                 "tags": ["xss", "reflected-xss", "stored-xss"],
@@ -1696,7 +1712,7 @@ class VulnKnowledgeBase:
                 "severity": "high",
                 "attack_vector": "code",
                 "affected_software": "JavaScript / Node.js",
-                "detection_signature": r"""Math\.random\s*\(\s*\)""",
+                "detection_signature": r"""(?:token|secret|password|otp|reset|nonce|csrf|session_?id|api_?key)[^;\n]{0,80}Math\.random\s*\(\s*\)|Math\.random\s*\(\s*\)[^;\n]{0,80}(?:token|secret|password|otp|reset|nonce|csrf|session_?id|api_?key)""",
                 "remediation": "Use crypto.randomBytes() / crypto.randomUUID() in Node.js or window.crypto.getRandomValues() in browsers.",
                 "confidence": 0.78,
                 "tags": ["crypto", "weak-prng", "javascript"],
@@ -1804,7 +1820,7 @@ class VulnKnowledgeBase:
                 "severity": "high",
                 "attack_vector": "web",
                 "affected_software": "JavaScript / Node.js",
-                "detection_signature": r"""(?:__proto__|constructor\s*\[\s*['"]prototype['"]\s*\]|constructor\.prototype)""",
+                "detection_signature": r"""(?:\[\s*['"]__proto__['"]\s*\]\s*=|\.__proto__\s*=|['"]__proto__['"]\s*:|constructor\s*\[\s*['"]prototype['"]\s*\]\s*=|constructor\.prototype\s*\[[^\]]+\]\s*=)""",
                 "remediation": "Reject keys '__proto__', 'constructor', 'prototype' in recursive merges or use Object.create(null).",
                 "confidence": 0.92,
                 "tags": ["prototype-pollution", "nodejs"],
@@ -2404,10 +2420,10 @@ class VulnKnowledgeBase:
             },
             {
                 "id": "KB-MISC-010", "cwe_id": "CWE-16", "title": "Permissive CSP with unsafe-inline or unsafe-eval",
-                "description": "Content-Security-Policy allows 'unsafe-inline' or 'unsafe-eval', weakening XSS protection.",
+                "description": "Content-Security-Policy allows 'unsafe-inline' or 'unsafe-eval' in script-src/default-src, weakening XSS protection.",
                 "severity": "medium", "attack_vector": "headers",
                 "affected_software": "Web Applications",
-                "detection_signature": r"""Content-Security-Policy:[^\r\n]*'(?:unsafe-inline|unsafe-eval)'""",
+                "detection_signature": r"""Content-Security-Policy:(?:[^\r\n]*;\s*)?(?:script-src|default-src)\b[^;\r\n]*'(?:unsafe-inline|unsafe-eval)'""",
                 "remediation": "Replace 'unsafe-inline'/'unsafe-eval' with cryptographic nonces or hashes.",
                 "confidence": 0.87, "tags": ["headers", "csp", "xss"],
             },

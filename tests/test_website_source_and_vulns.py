@@ -247,3 +247,158 @@ def test_repo_scanner_reads_sql_and_prioritizes_api(monkeypatch):
     assert result["files_scanned"] == 2
     assert any("rls_using_true" in f["id"] for f in result["findings"])
     assert repo_scanner._file_priority("src/app/api/auth/route.ts") < repo_scanner._file_priority("src/components/ui/button.tsx")
+
+
+def test_false_positives_on_react_vite_csp_and_doc_samples_are_suppressed(tmp_path):
+    from ai.vuln_ai_engine import VulnAIEngine
+    from scanner.endpoint_discovery import discover_endpoints
+
+    # 1. CSP with 'unsafe-inline' only in style-src and data: only in img-src/font-src must NOT trigger weak script-src
+    safe_headers = {
+        "Content-Security-Policy": (
+            "default-src 'self'; script-src 'self' https://pagead2.googlesyndication.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com data:;"
+        )
+    }
+    weak_headers = {"Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' data:"}
+    assert asyncio.run(vs.probe_csp_quality(safe_headers)) is None
+    assert asyncio.run(vs.probe_csp_quality(weak_headers))["id"] == "csp_quality_weak"
+
+    # 2. Minified React/Vite bundle constructs (react-dom, next-themes, @supabase/realtime-js worker, unicode regex, codeSamples)
+    minified_bundle = (
+        "var pi='_reactListening'+Math.random().toString(36).slice(2);"
+        "if(e==='http://www.w3.org/2000/svg'||'innerHTML'in e)e.innerHTML=t;"
+        "else{e=c.createElement('div');e.innerHTML='<script><\\/script>';}"
+        "var n=Object.getOwnPropertyDescriptor(e.constructor.prototype,t);"
+        "var x=F.createElement('script',{nonce:c,dangerouslySetInnerHTML:{__html:p}});"
+        "var u=/[\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D]/;"
+        "var kp=(e)=>e===13?'Enter':String.fromCharCode(e);"
+        + ("a=1;" * 1500)
+        + "var fn=Function('return this');"
+        + "const HEARTBEAT_INTERVAL=25e3;const ap=`addEventListener(\"message\", (e) => { if (e.data.event === \"start\") { setInterval(() => postMessage({ event: \"keepAlive\" }), e.data.interval); } });`;"
+        + "const CWE_INFO={'CWE-89':{suggestedFix:`// SAFE:\nconst {data}=await supabase.from('users').select('*').eq('id',req.query.id);`},'CWE-312':{code:`element.innerHTML = req.body.userInput;\nlocalStorage.setItem(\"token\", jwt);`}};"
+    )
+    assert jsa.analyze_js_source(minified_bundle, "https://app.example.com/assets/index.js", "https://app.example.com") == []
+    assert discover_endpoints(minified_bundle)["supabase_tables"] == []
+
+    engine = VulnAIEngine(data_dir=str(tmp_path))
+    ai_res = asyncio.run(engine.full_analysis(
+        code=None,
+        url="https://app.example.com",
+        headers=safe_headers,
+        js_bundles=[minified_bundle],
+        scan_type="web",
+    ))
+    assert ai_res["findings"] == []
+
+
+def test_cross_site_false_positive_hardening():
+    import base64
+    from ai.zero_day_detector import EntropyAnalyzer
+    from scanner.active_prober import (
+        probe_admin_panels,
+        probe_cookie_security,
+        probe_debug_endpoints,
+        probe_js_library_versions,
+        probe_swagger_docs,
+    )
+    from scanner.endpoint_discovery import discover_endpoints
+
+    # 1. SPA catch-all 200 HTML (even containing "dashboard", "API Documentation", "beans", "environment", "path")
+    spa_html = (
+        "<!doctype html><html><head><title>App Dashboard</title></head>"
+        "<body><h1>API Documentation & Coffee Beans Environment Path</h1><div id='root'></div></body></html>"
+    )
+
+    async def check_spa_and_real_probes():
+        def spa_handler(req: httpx.Request):
+            if req.url.path == "/docs":
+                return httpx.Response(200, text="<html><body><h1>Public API Documentation</h1></body></html>")
+            if req.url.path == "/assets/safe-bundle.js":
+                return httpx.Response(200, text="/* lodash@4.17.21 */\nexport const ok = 1;")
+            if req.url.path == "/assets/vuln-bundle.js":
+                return httpx.Response(200, text="/* lodash@4.17.15 */\nexport const old = 1;")
+            if req.url.path == "/":
+                return httpx.Response(
+                    200,
+                    text="ok",
+                    headers=[
+                        ("set-cookie", "user_theme=dark; Path=/"),
+                        ("set-cookie", "csrftoken=abc123; Secure; SameSite=Lax"),
+                    ],
+                )
+            return httpx.Response(200, text=spa_html)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(spa_handler)) as client:
+            assert await probe_admin_panels(client, "https://spa.test") == []
+            assert await probe_swagger_docs(client, "https://spa.test") is None
+            assert await probe_debug_endpoints(client, "https://spa.test") is None
+            assert await probe_js_library_versions(client, ["https://spa.test/assets/safe-bundle.js"]) is None
+            vuln_lib = await probe_js_library_versions(client, ["https://spa.test/assets/vuln-bundle.js"])
+            assert vuln_lib and "lodash v4.17.15" in vuln_lib["title"]
+            assert await probe_cookie_security(client, "https://spa.test") == []
+
+        def real_handler(req: httpx.Request):
+            if req.url.path == "/admin":
+                return httpx.Response(200, text="<html><h1>Admin Dashboard Login</h1></html>")
+            if req.url.path == "/openapi.json":
+                return httpx.Response(200, json={"openapi": "3.0.0", "paths": {"/users": {}}})
+            if req.url.path == "/actuator/env":
+                return httpx.Response(200, json={"propertySources": [{"name": "env"}]})
+            return httpx.Response(404, text="Not Found")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(real_handler)) as client:
+            assert len(await probe_admin_panels(client, "https://real.test")) == 1
+            assert (await probe_swagger_docs(client, "https://real.test"))["id"] == "swagger_docs_exposed"
+            assert "actuator_env" in (await probe_debug_endpoints(client, "https://real.test"))["id"]
+
+        # SSRF route segment matching, internal IP boundary, and public OIDC discovery severity
+        def vuln_handler(req: httpx.Request):
+            if req.url.path == "/__vibeguard_404_test__":
+                return httpx.Response(404, text="Release v10.0.0.1 engine 1.10.0.0.1 not found")
+            if req.url.path == "/.well-known/openid-configuration":
+                return httpx.Response(200, json={"issuer": "https://auth.example.com", "jwks_uri": "https://auth.example.com/jwks"})
+            return httpx.Response(404, text="not found")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(vuln_handler)) as client:
+            benign_js = 'fetch("/api/nextjs/info"); fetch("/api/linkedin-sync"); fetch("/api/resource");'
+            assert await vs.probe_ssrf_endpoints(client, "https://site.test", benign_js) == []
+            real_ssrf_js = "fetch('/api/fetch-preview');"
+            ssrf_res = await vs.probe_ssrf_endpoints(client, "https://site.test", real_ssrf_js)
+            assert ssrf_res and ssrf_res[0]["id"] == "ssrf_potential_endpoints"
+            assert await vs.probe_internal_ip_leak(client, "https://site.test") is None
+            wk = await vs.probe_wellknown_files(client, "https://site.test")
+            assert len(wk) == 1 and wk[0]["severity"] == "info"
+
+    asyncio.run(check_spa_and_real_probes())
+
+    # 2. Non-Supabase .from() calls vs genuine Supabase queries
+    non_sb_js = "const a = Array.from('abc'); const b = Buffer.from('utf8'); const c = d3.from('nodes');"
+    assert discover_endpoints(non_sb_js)["supabase_tables"] == []
+    real_sb_js = "supabase.from('orders'); client.from('profiles').select('*');"
+    assert discover_endpoints(real_sb_js)["supabase_tables"] == ["orders", "profiles"]
+
+    # 3. Unrelated HS256 JWTs & kebab identifiers must not trigger secret_scanner, while real role=service_role does
+    hdr = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode().rstrip("=")
+    unrelated_pay = base64.urlsafe_b64encode(b'{"sub":"123","name":"Alice"}').decode().rstrip("=")
+    service_pay = base64.urlsafe_b64encode(b'{"iss":"supabase","role":"service_role"}').decode().rstrip("=")
+    fake_tok = f"{hdr}.{unrelated_pay}.sig1234567890"
+    svc_tok = f"{hdr}.{service_pay}.sig1234567890"
+    assert scan_for_secrets(f"const jwt='{fake_tok}'; const css='mask-abcdefghijklmnopqrstuvwxyz';") == []
+    assert any(f["pattern_id"] == "supabase_service_key" for f in scan_for_secrets(f"const k='{svc_tok}';"))
+
+    # 4. DOMPurify sanitization & bundle entropy tolerance
+    safe_dom = "el.innerHTML = DOMPurify.sanitize(html);\nconst x = <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />;"
+    assert jsa.analyze_js_source(safe_dom, "https://app.example.com/view.js", "https://app.example.com") == []
+
+    # ~5.7-bit string without eval/atob/fromCharCode should not trip high_entropy_script
+    alphabet_57 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
+    normal_high_ent = (alphabet_57 * 6)[:300]
+    ent = EntropyAnalyzer()
+    assert 5.5 <= ent.calculate_entropy(normal_high_ent) < 6.0
+    assert not any(f["type"] == "high_entropy_script" for f in ent.detect_obfuscation(normal_high_ent))
+    # True random-like >=6.1 bits/char payload IS still detected
+    packed_chars = "".join(chr(c) for c in range(33, 126)) * 4
+    assert ent.calculate_entropy(packed_chars) >= 6.1
+    assert any(f["type"] == "high_entropy_script" for f in ent.detect_obfuscation(packed_chars))

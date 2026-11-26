@@ -821,8 +821,12 @@ class EntropyAnalyzer:
 
         findings: List[Dict[str, Any]] = []
         overall_entropy = self.calculate_entropy(js_code)
+        has_dynamic_exec = bool(
+            re.search(r"\b(?:eval|atob|fromCharCode)\s*\(|new\s+Function\s*\(", js_code)
+        )
 
-        if overall_entropy >= 5.5 and len(js_code) >= 200:
+        # Normal minified/bundled JS (SVG paths, base64 icons, lookup tables) often reaches 5.5-5.9 bits/char.
+        if len(js_code) >= 200 and (overall_entropy >= 6.1 or (overall_entropy >= 5.75 and has_dynamic_exec)):
             findings.append(
                 {
                     "type": "high_entropy_script",
@@ -837,19 +841,20 @@ class EntropyAnalyzer:
                 }
             )
 
-        if self._HEX_ESCAPE_RE is not None:
-            hex_matches = self._HEX_ESCAPE_RE.findall(js_code)
-            if len(hex_matches) >= 10:
-                findings.append(
-                    {
-                        "type": "hex_unicode_escape_obfuscation",
-                        "severity": "high",
-                        "title": "Heavy Hex/Unicode Escape Obfuscation",
-                        "detail": f"Found {len(hex_matches)} hex/unicode escape sequences used to hide strings.",
-                        "evidence": " ".join(hex_matches[:8]),
-                        "confidence": 0.86,
-                    }
-                )
+        # Only flag actual obfuscated string sequences (\xNN runs or consecutive ASCII \u00XX escapes),
+        # not standard Unicode character-class regex ranges like [\u00C0-\u00D6] in bundled libraries.
+        obf_escape_runs = re.findall(r"(?:\\x[0-9a-fA-F]{2}|\\u00[2-7][0-9a-fA-F]){4,}", js_code)
+        if len(obf_escape_runs) >= 3:
+            findings.append(
+                {
+                    "type": "hex_unicode_escape_obfuscation",
+                    "severity": "high",
+                    "title": "Heavy Hex/Unicode Escape Obfuscation",
+                    "detail": f"Found {len(obf_escape_runs)} consecutive hex/ASCII escape sequences used to hide strings.",
+                    "evidence": " ".join(obf_escape_runs[:6]),
+                    "confidence": 0.86,
+                }
+            )
 
         if self._OBFUSCATED_IDENT_RE is not None:
             obf_idents = self._OBFUSCATED_IDENT_RE.findall(js_code)
@@ -865,13 +870,18 @@ class EntropyAnalyzer:
                     }
                 )
 
-        if "String.fromCharCode" in js_code and ("eval(" in js_code or "Function(" in js_code):
+        # Require String.fromCharCode and eval/new Function near each other (not 100KB apart in unrelated libs)
+        if re.search(
+            r"(?:eval|new\s+Function)\s*\([^)]{0,200}String\.fromCharCode|"
+            r"String\.fromCharCode\s*\([^;]{0,200}(?:eval|new\s+Function)\s*\(",
+            js_code,
+        ):
             findings.append(
                 {
                     "type": "dynamic_charcode_exec",
                     "severity": "critical",
                     "title": "Dynamic Character-Code Execution Pattern",
-                    "detail": "Combines String.fromCharCode with eval() or Function() to execute hidden code.",
+                    "detail": "Combines String.fromCharCode directly with eval() or new Function() to execute hidden code.",
                     "evidence": "String.fromCharCode + eval/Function",
                     "confidence": 0.93,
                 }

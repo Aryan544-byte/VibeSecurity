@@ -75,15 +75,26 @@ def _search(pattern: str, code: str, flags: int = 0) -> Optional[re.Match]:
         return None
 
 
-def _is_minified_vendor(code: str, source_url: str) -> bool:
-    """Detect pure third-party/minified vendor chunks to reduce vendor noise."""
+def _is_minified_bundle(code: str, source_url: str) -> bool:
+    """Detect minified / compiled vendor+app JS bundles so library internals don't cause noise."""
     lower_url = source_url.lower()
     if any(v in lower_url for v in ("react-dom", "vendors-", "polyfill", "chunk-vendors")):
         return True
     lines = code.splitlines()
-    if lines and len(code) > 40_000 and len(lines) < 15:
+    if not lines:
+        return False
+    avg_line = len(code) / len(lines)
+    if avg_line > 300 or any(len(line) > 4000 for line in lines[:30]):
+        return True
+    if len(code) > 60_000 and ("_reactListening" in code or "__SECRET_INTERNALS_DO_NOT_USE" in code):
         return True
     return False
+
+
+def _in_doc_sample(code: str, pos: int) -> bool:
+    """Skip matches inside embedded educational code-sample strings (e.g. CWE remediation examples)."""
+    ctx = code[max(0, pos - 300):min(len(code), pos + 150)]
+    return any(m in ctx for m in ("// WRONG:", "// SAFE:", "suggestedFix", "element.innerHTML = req.body", "CWE-"))
 
 
 # ── Client JS / Bundle Vulnerability Checks ──────────────────────────────────
@@ -111,13 +122,13 @@ def _check_eval(code: str, source_url: str) -> Optional[Dict[str, Any]]:
 
 
 def _check_dom_xss_sinks(code: str, source_url: str) -> Optional[Dict[str, Any]]:
-    # Flag explicit URL/query/hash -> DOM sink or non-literal innerHTML/insertAdjacentHTML/document.write
+    # Always flag explicit URL/query/hash -> DOM sink flows (even in minified bundles)
     tainted_sink = _search(
         r'(?:location\.(?:search|hash|href)|URLSearchParams|searchParams\.get)\b[\s\S]{0,160}?'
         r'(?:\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML\s*\(|document\.write(?:ln)?\s*\()',
         code,
     )
-    if tainted_sink:
+    if tainted_sink and not _in_doc_sample(code, tainted_sink.start()):
         return _f(
             "js_dom_xss_url_sink",
             "DOM XSS Flow: URL/Query Input Reaches Unsafe HTML Sink",
@@ -130,8 +141,15 @@ def _check_dom_xss_sinks(code: str, source_url: str) -> Optional[Dict[str, Any]]
             source_url,
         )
 
-    m = _search(r'\.(?:innerHTML|outerHTML)\s*=\s*(?!["\'`])[A-Za-z_$][\w$.\[\]]*|insertAdjacentHTML\s*\([^,]+,\s*(?!["\'`])[A-Za-z_$]|document\.write(?:ln)?\s*\(\s*(?!["\'`])[A-Za-z_$]', code)
-    if m and not _is_minified_vendor(code, source_url):
+    # Generic `.innerHTML = x` inside minified bundles hits React DOM internals (e.g. e.innerHTML=t)
+    if _is_minified_bundle(code, source_url):
+        return None
+
+    m = _search(r'\.(?:innerHTML|outerHTML)\s*=\s*(?!["\'`])([A-Za-z_$][\w$.\[\]()?]*)|insertAdjacentHTML\s*\([^,]+,\s*(?!["\'`])([A-Za-z_$][\w$.\[\]()?]*)|document\.write(?:ln)?\s*\(\s*(?!["\'`])([A-Za-z_$][\w$.\[\]()?]*)', code)
+    if m and not _in_doc_sample(code, m.start()):
+        rhs = (m.group(1) or m.group(2) or m.group(3) or "").lower()
+        if any(s in rhs for s in ("dompurify.sanitize", "purify.sanitize", "sanitizehtml", "escapehtml")):
+            return None
         return _f(
             "js_dom_xss_innerhtml",
             "DOM XSS Sink: Dynamic HTML Insertion Detected",
@@ -147,77 +165,95 @@ def _check_dom_xss_sinks(code: str, source_url: str) -> Optional[Dict[str, Any]]
 
 
 def _check_dangerously_set_inner_html(code: str, source_url: str) -> Optional[Dict[str, Any]]:
-    # React internals themselves mention "dangerouslySetInnerHTML" in error messages/switch statements;
-    # only match actual object/JSX usage with __html: <identifier>
-    if _is_minified_vendor(code, source_url) and "react-dom" in code[:2000].lower():
-        return None
-    m = _search(
+    # In minified bundles, react-dom / next-themes / shadcn <style> emit single-letter dangerouslySetInnerHTML:{__html:p}
+    is_minified = _is_minified_bundle(code, source_url)
+    for m in re.finditer(
         r'dangerouslySetInnerHTML\s*[:=]\s*\{?\s*\{\s*__html\s*:\s*(?!["\'`])([A-Za-z_$][\w$.\[\]()?]*)',
         code,
-    )
-    if not m:
-        return None
-    return _f(
-        "js_dangerous_set_inner_html",
-        "dangerouslySetInnerHTML Used With Dynamic Content — XSS Risk",
-        "high",
-        "Cross-Site Scripting (XSS)",
-        f"React's built-in XSS escaping is bypassed via dangerouslySetInnerHTML ({{ __html: {m.group(1)[:40]} }}).",
-        "If any user input or untrusted API data flows into __html without DOMPurify sanitization, attackers can run arbitrary JavaScript.",
-        m.group(0)[:80],
-        "import DOMPurify from 'dompurify';\n<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />",
-        source_url,
-    )
+    ):
+        if _in_doc_sample(code, m.start()):
+            continue
+        expr = m.group(1).lower()
+        if any(s in expr for s in ("dompurify.sanitize", "purify.sanitize", "sanitizehtml", "escapehtml")):
+            continue
+        ctx = code[max(0, m.start() - 80):m.end() + 40]
+        # Skip next-themes ThemeProvider inline theme script & CSS <style> injection
+        if "createElement(`script`" in ctx or "createElement('script'" in ctx or 'createElement("script"' in ctx:
+            if "nonce:" in ctx:
+                continue
+        if "createElement(`style`" in ctx or "createElement('style'" in ctx or 'createElement("style"' in ctx:
+            continue
+        if is_minified and len(m.group(1)) <= 2:
+            continue
+        return _f(
+            "js_dangerous_set_inner_html",
+            "dangerouslySetInnerHTML Used With Dynamic Content — XSS Risk",
+            "high",
+            "Cross-Site Scripting (XSS)",
+            f"React's built-in XSS escaping is bypassed via dangerouslySetInnerHTML ({{ __html: {m.group(1)[:40]} }}).",
+            "If any user input or untrusted API data flows into __html without DOMPurify sanitization, attackers can run arbitrary JavaScript.",
+            m.group(0)[:80],
+            "import DOMPurify from 'dompurify';\n<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />",
+            source_url,
+        )
+    return None
 
 
 def _check_postmessage_no_origin(code: str, source_url: str) -> Optional[Dict[str, Any]]:
-    m = _search(r"addEventListener\s*\(\s*['\"]message['\"]\s*,", code)
-    if not m:
-        return None
-    window_text = code[m.start():m.start() + 800]
-    # React scheduler uses addEventListener("message", performWorkUntilDeadline) without reading event.data
-    uses_data = bool(_search(r'\b(?:event|ev|evt|msg|e)\.data\b', window_text))
-    if not uses_data:
-        return None
-    has_origin_check = bool(_search(r'\.origin\b|allowedOrigins|trustedOrigins', window_text))
-    if has_origin_check:
-        return None
-    return _f(
-        "js_postmessage_no_origin",
-        "postMessage Listener Processes Data Without Origin Validation",
-        "medium",
-        "Cross-Origin Vulnerability",
-        "A 'message' event listener reads event.data without checking event.origin.",
-        "Any external website or popup can send crafted postMessage payloads to trigger unintended actions or inject data into your app.",
-        window_text[:100],
-        "window.addEventListener('message', (event) => {\n"
-        "  if (event.origin !== 'https://your-trusted-origin.com') return;\n"
-        "  handleMessage(event.data);\n});",
-        source_url,
-    )
+    for m in re.finditer(r"addEventListener\s*\(\s*['\"]message['\"]\s*,", code):
+        if _in_doc_sample(code, m.start()):
+            continue
+        window_text = code[m.start():m.start() + 800]
+        # Skip dedicated Web Worker heartbeat scripts (e.g. @supabase/realtime-js keepAlive timer)
+        if 'postMessage({ event: "keepAlive" })' in window_text or "postMessage({event:`keepAlive`})" in window_text:
+            continue
+        if "HEARTBEAT_INTERVAL" in code[max(0, m.start() - 250):m.start()]:
+            continue
+        # React scheduler uses addEventListener("message", performWorkUntilDeadline) without reading event.data
+        uses_data = bool(_search(r'\b(?:event|ev|evt|msg|e)\.data\b', window_text))
+        if not uses_data:
+            continue
+        has_origin_check = bool(_search(r'\.origin\b|allowedOrigins|trustedOrigins', window_text))
+        if has_origin_check:
+            continue
+        return _f(
+            "js_postmessage_no_origin",
+            "postMessage Listener Processes Data Without Origin Validation",
+            "medium",
+            "Cross-Origin Vulnerability",
+            "A 'message' event listener reads event.data without checking event.origin.",
+            "Any external website or popup can send crafted postMessage payloads to trigger unintended actions or inject data into your app.",
+            window_text[:100],
+            "window.addEventListener('message', (event) => {\n"
+            "  if (event.origin !== 'https://your-trusted-origin.com') return;\n"
+            "  handleMessage(event.data);\n});",
+            source_url,
+        )
+    return None
 
 
 def _check_localstorage_tokens(code: str, source_url: str) -> Optional[Dict[str, Any]]:
-    m = _search(
+    for m in re.finditer(
         r'(?:localStorage|sessionStorage)\.setItem\s*\(\s*["\']'
         r'(?:token|jwt|auth_token|access_token|refresh_token|id_token|session_token|bearer)["\']',
         code,
         re.IGNORECASE,
-    )
-    if not m:
-        return None
-    return _f(
-        "js_localstorage_auth_token",
-        "Auth Token Stored in Browser Storage — Accessible to XSS (CWE-312)",
-        "medium",
-        "Insecure Storage",
-        f"Authentication token is persisted in web storage ({m.group(0)[:60]}). Any JavaScript running on the origin can read localStorage/sessionStorage.",
-        "Any XSS flaw or compromised third-party script can silently steal user session tokens. Prefer HttpOnly, Secure, SameSite cookies.",
-        m.group(0)[:80],
-        "// Set session token via server Set-Cookie instead of localStorage:\n"
-        "res.cookie('session', jwt, { httpOnly: true, secure: true, sameSite: 'lax' });",
-        source_url,
-    )
+    ):
+        if _in_doc_sample(code, m.start()):
+            continue
+        return _f(
+            "js_localstorage_auth_token",
+            "Auth Token Stored in Browser Storage — Accessible to XSS (CWE-312)",
+            "medium",
+            "Insecure Storage",
+            f"Authentication token is persisted in web storage ({m.group(0)[:60]}). Any JavaScript running on the origin can read localStorage/sessionStorage.",
+            "Any XSS flaw or compromised third-party script can silently steal user session tokens. Prefer HttpOnly, Secure, SameSite cookies.",
+            m.group(0)[:80],
+            "// Set session token via server Set-Cookie instead of localStorage:\n"
+            "res.cookie('session', jwt, { httpOnly: true, secure: true, sameSite: 'lax' });",
+            source_url,
+        )
+    return None
 
 
 def _check_math_random_security(code: str, source_url: str) -> Optional[Dict[str, Any]]:
@@ -309,27 +345,32 @@ def _check_internal_dev_urls(code: str, source_url: str, page_url: str) -> Optio
     page_host = (urlparse(page_url).hostname or "").lower()
     if page_host in ("localhost", "127.0.0.1", "0.0.0.0", ""):
         return None
-    m = _search(
+    for m in re.finditer(
         r'["\'`](https?://(?:localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})(?::\d+)?(?:/[^"\'`\s]{0,60})?)["\'`]',
         code,
-    )
-    if not m:
-        return None
-    found_url = m.group(1)
-    # Ignore standard localhost OAuth redirect defaults / schema URIs if obviously documentation
-    if "localhost:3000" in found_url and "example" in code[max(0, m.start()-40):m.end()+40].lower():
-        return None
-    return _f(
-        "js_hardcoded_internal_url",
-        "Internal / Localhost Backend URL Exposed in Production Bundle",
-        "low",
-        "Information Disclosure",
-        f"Production JavaScript references an internal/local URL: '{found_url}'.",
-        "Exposes internal hostnames/ports or indicates a broken development API configuration shipped to production.",
-        found_url,
-        "// Use environment-configured public URLs in production builds.",
-        source_url,
-    )
+    ):
+        found_url = m.group(1)
+        before = code[max(0, m.start() - 12):m.start()]
+        ctx = code[max(0, m.start() - 50):m.end() + 50].lower()
+        if "||" in before or "??" in before:
+            continue
+        # @supabase/gotrue-js embeds `http://localhost:9999` next to `supabase.auth.token` as an unused default constant
+        if "localhost:9999" in found_url and "supabase.auth.token" in ctx:
+            continue
+        if "localhost:3000" in found_url and "example" in ctx:
+            continue
+        return _f(
+            "js_hardcoded_internal_url",
+            "Internal / Localhost Backend URL Exposed in Production Bundle",
+            "low",
+            "Information Disclosure",
+            f"Production JavaScript references an internal/local URL: '{found_url}'.",
+            "Exposes internal hostnames/ports or indicates a broken development API configuration shipped to production.",
+            found_url,
+            "// Use environment-configured public URLs in production builds.",
+            source_url,
+        )
+    return None
 
 
 def _check_sensitive_console_logging(code: str, source_url: str) -> Optional[Dict[str, Any]]:
@@ -742,7 +783,7 @@ async def run_website_source_analysis(
         if len(inline_js) <= 120_000:
             readable_scripts[f"inline_script_{idx + 1}.js"] = inline_js
     for idx, (b_url, content) in enumerate(bundle_files.items()):
-        if len(content) <= 120_000 and not _is_minified_vendor(content, b_url):
+        if len(content) <= 120_000 and not _is_minified_bundle(content, b_url):
             readable_scripts[f"bundle_{idx + 1}.js"] = content
 
     if readable_scripts:
@@ -779,7 +820,9 @@ async def run_website_source_analysis(
     return {
         "findings": findings,
         "recovered_source_files": len(recovered_sources),
+        "recovered_sources": recovered_sources,
         "exposed_sourcemaps_parsed": exposed_map_urls,
+        "readable_scripts": readable_scripts,
     }
 
 
