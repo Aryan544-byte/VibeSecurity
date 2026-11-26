@@ -1,4 +1,7 @@
+import re
 from typing import List, Dict, Any
+from urllib.parse import urljoin, urlparse
+
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -11,6 +14,10 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
     """
     findings = []
     headers_lower = {k.lower(): v for k, v in headers.items()}
+    csp = headers_lower.get("content-security-policy", "")
+    # frame-ancestors is the modern replacement for X-Frame-Options and
+    # overrides it where both are supported, so it alone is enough protection.
+    has_frame_ancestors = "frame-ancestors" in csp
 
     # ── 1. HTTPS check ────────────────────────────────────────────────────────
     if url.startswith("http://"):
@@ -50,7 +57,8 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
         })
 
     # ── 4. X-Frame-Options ───────────────────────────────────────────────────
-    if "x-frame-options" not in headers_lower:
+    # Not a bug if CSP's frame-ancestors already blocks framing (check 11 covers that case instead).
+    if "x-frame-options" not in headers_lower and not has_frame_ancestors:
         findings.append({
             "id": "missing_x_frame",
             "name": "Missing X-Frame-Options Header",
@@ -151,9 +159,8 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
         })
 
     # ── 11. frame-ancestors check in CSP ──────────────────────────────────────
-    csp = headers_lower.get("content-security-policy", "")
     x_frame = headers_lower.get("x-frame-options", "")
-    if csp and "frame-ancestors" not in csp and not x_frame:
+    if csp and not has_frame_ancestors and not x_frame:
         findings.append({
             "id": "missing_frame_ancestors",
             "name": "CSP Present But Missing frame-ancestors Directive",
@@ -173,3 +180,44 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
 
     logger.info(f"Header audit complete — {len(findings)} findings")
     return findings
+
+
+_SCRIPT_TAG = re.compile(r"<script\b[^>]*\bsrc=[\"']([^\"']+)[\"'][^>]*>", re.IGNORECASE)
+_INTEGRITY_ATTR = re.compile(r"\bintegrity\s*=", re.IGNORECASE)
+
+
+def check_script_integrity(html_content: str, page_url: str) -> List[Dict[str, Any]]:
+    """
+    A script loaded from another site, without a Subresource Integrity check,
+    runs with full trust: if that CDN is ever compromised or swaps the file,
+    the page runs whatever it is given, unnoticed.
+    """
+    if not html_content:
+        return []
+    page_host = urlparse(page_url).netloc.lower()
+    unprotected = []
+    for match in _SCRIPT_TAG.finditer(html_content):
+        tag, src = match.group(0), match.group(1)
+        absolute = urljoin(page_url, src)
+        host = urlparse(absolute).netloc.lower()
+        if host and host != page_host and not _INTEGRITY_ATTR.search(tag):
+            unprotected.append(absolute)
+    if not unprotected:
+        return []
+    shown = unprotected[:5]
+    return [{
+        "id": "missing_sri_script",
+        "name": "Third-Party Script Without Subresource Integrity",
+        "severity": "medium",
+        "category": "Missing Security Header",
+        "technical": (
+            f"{len(unprotected)} script tag(s) load code from another domain with no 'integrity' "
+            "attribute, so the browser cannot tell if the file it receives is the one the page expects."
+        ),
+        "business": (
+            "If that CDN or third-party script is ever compromised, every visitor silently runs "
+            "whatever code it is given. Add a Subresource Integrity (integrity=\"sha384-...\") "
+            "attribute and crossorigin=\"anonymous\" to each cross-origin <script> tag."
+        ),
+        "evidence": "; ".join(shown) + (f" (+{len(unprotected) - len(shown)} more)" if len(unprotected) > 5 else ""),
+    }]

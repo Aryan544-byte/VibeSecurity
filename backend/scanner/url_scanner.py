@@ -5,9 +5,9 @@ from typing import Dict, Any
 
 from scanner.bundle_fetcher import fetch_bundles
 from scanner.secret_scanner import scan_for_secrets
-from scanner.header_auditor import audit_headers
+from scanner.header_auditor import audit_headers, check_script_integrity
 from scanner.endpoint_discovery import discover_endpoints, generate_endpoint_findings
-from scanner.rate_prober import probe_rate_limits
+from scanner.rate_prober import probe_auth_rate_limit, probe_rate_limits
 from scanner.supabase_rls_tester import run_rls_scan
 from scanner.active_prober import run_active_probes, run_passive_probes
 from scanner.cloud_storage_tester import audit_cloud_storage
@@ -76,6 +76,8 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
     # ── Step 3: Audit HTTP headers ────────────────────────────────────────────
     logger.info("Step 3/6 — Auditing HTTP headers")
     header_findings_raw = audit_headers(response_headers, url)
+    header_findings_raw += check_script_integrity(
+        bundle_data.get("html_content", ""), bundle_data.get("final_url") or url)
 
     for f in header_findings_raw:
         all_findings.append(_format_finding(
@@ -109,6 +111,8 @@ async def run_url_scan(url: str, active: bool = False) -> Dict[str, Any]:
     api_routes = endpoint_data.get("api_routes", [])
     rate_findings_raw = await probe_rate_limits(
         [r for r in api_routes if r.startswith("/")], url) if active else []
+    if active:
+        rate_findings_raw += await probe_auth_rate_limit(url)
 
     for f in rate_findings_raw:
         all_findings.append(_format_finding(

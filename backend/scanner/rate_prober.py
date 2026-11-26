@@ -10,6 +10,12 @@ PROBE_COUNT = 20
 PROBE_TIMEOUT = 5.0
 CONCURRENT_REQUESTS = 5
 
+# A generic per-route check (above) only sends GET, so it never reaches these
+# POST-only endpoints, which are the most common brute-force target.
+AUTH_PROBE_PATHS = ["/api/auth/signin", "/api/login", "/auth/login", "/api/auth/forgot-password"]
+AUTH_PROBE_COUNT = 8
+AUTH_PROBE_EMAIL = "definitely-not-real-vibeguard-test@example.com"
+
 
 async def probe_rate_limits(
     endpoints: List[str],
@@ -111,6 +117,53 @@ async def _probe_single_endpoint(url: str) -> Dict[str, Any]:
         "status_codes": status_codes,
         "avg_ms": avg_ms,
     }
+
+
+async def probe_auth_rate_limit(base_url: str) -> List[Dict[str, Any]]:
+    """
+    Login and password-reset endpoints are the most common brute-force and
+    credential-stuffing target, and the generic per-route check above never
+    reaches them because it only sends GET. Fire a small burst of POST
+    requests with a clearly fake test account and look for throttling (429).
+    """
+    findings = []
+    base = base_url.rstrip("/")
+    async with GuardedAsyncClient(timeout=PROBE_TIMEOUT, follow_redirects=False, verify=False) as client:
+        for path in AUTH_PROBE_PATHS:
+            url = base + path
+            body = {"email": AUTH_PROBE_EMAIL, "password": "WrongPass123!"}
+            statuses = []
+            for _ in range(AUTH_PROBE_COUNT):
+                try:
+                    res = await client.post(url, json=body, headers={"Content-Type": "application/json"})
+                except Exception:
+                    statuses = []
+                    break
+                statuses.append(res.status_code)
+                if res.status_code == 404:
+                    break
+            # A route that never answers with a believable auth status is probably not this endpoint
+            if not statuses or not any(s in (200, 400, 401, 403, 422) for s in statuses):
+                continue
+            if 429 not in statuses:
+                findings.append({
+                    "id": f"no_rate_limit_auth_{path.strip('/').replace('/', '_')}",
+                    "name": f"No Rate Limiting on Authentication Endpoint {path}",
+                    "severity": "high",
+                    "category": "Brute Force / Credential Stuffing",
+                    "technical": (
+                        f"Sent {len(statuses)} rapid login/reset requests to {url} with no HTTP 429 "
+                        f"response. Status codes seen: {statuses}."
+                    ),
+                    "business": (
+                        "An attacker can try thousands of passwords per minute against real accounts "
+                        "(credential stuffing), or repeatedly trigger password-reset emails to flood a "
+                        "user's inbox, with nothing to slow them down. Add rate limiting per IP address "
+                        "and per account on this endpoint."
+                    ),
+                    "evidence": f"{len(statuses)} requests sent, status codes: {statuses}",
+                })
+    return findings
 
 
 def _short_url(url: str) -> str:
