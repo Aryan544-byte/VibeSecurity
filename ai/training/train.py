@@ -113,6 +113,17 @@ def freeze_lower_layers(model, layers: int) -> int:
     return min(layers, len(base.encoder.layer))
 
 
+def pair_ranking_loss(logits, rows, margin: float = 0.5):
+    """Penalise a flawed function that does not score clearly above its own fix."""
+    scores = logits[:, 1] - logits[:, 0]
+    pairs: dict = {}
+    for index, row in enumerate(rows):
+        if row.get("pair") is not None:
+            pairs.setdefault(row["pair"], {})[row["label"]] = index
+    gaps = [torch.relu(margin - (scores[p[1]] - scores[p[0]])) for p in pairs.values() if len(p) == 2]
+    return torch.stack(gaps).mean() if gaps else logits.sum() * 0.0
+
+
 @torch.no_grad()
 def predict(model, tokenizer, rows, args, device) -> list:
     model.eval()
@@ -181,11 +192,12 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
 
     # step: optimizer updates done. batch: position inside the current epoch.
     state = {"epoch": 0, "batch": 0, "step": 0, "best": -1.0, "samples": len(train_rows),
-             "batch_size": args.batch, "accumulate": args.accumulate, "freeze": args.freeze_layers}
+             "batch_size": args.batch, "accumulate": args.accumulate, "freeze": args.freeze_layers,
+             "pair_loss": args.pair_loss}
     checkpoint = latest_checkpoint(run)
     if checkpoint:
         saved = json.loads((checkpoint / "progress.json").read_text(encoding="utf-8"))
-        for key in ("samples", "batch_size", "accumulate", "freeze"):
+        for key in ("samples", "batch_size", "accumulate", "freeze", "pair_loss"):
             if saved.get(key, 0) != state[key]:
                 raise SystemExit(
                     f"This run was started with {key}={saved.get(key, 0)}, now {state[key]}. "
@@ -222,7 +234,10 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
                     rows = [train_rows[i] for i in order[first:first + args.batch]]
                     inputs, labels = make_batch(rows, tokenizer, args.max_length, device)
                     with torch.autocast(device.type, enabled=device.type == "cuda"):
-                        loss = loss_fn(model(**inputs).logits.float(), labels)
+                        logits = model(**inputs).logits.float()
+                        loss = loss_fn(logits, labels)
+                        if args.pair_loss:
+                            loss = loss + args.pair_loss * pair_ranking_loss(logits, rows)
                     scaler.scale(loss / args.accumulate).backward()
                     running += loss.item()
                     count += 1
@@ -290,6 +305,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--freeze-layers", type=int, default=0, help="lower layers kept fixed (0 to 12)")
     parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--max-false-alarms", type=float, default=0.10)
+    parser.add_argument("--pair-loss", type=float, default=0.0, help="weight of the flawed-above-fixed penalty")
+    parser.add_argument("--init", default="", help="start from an earlier saved model instead of --model")
     parser.add_argument("--save-every", type=int, default=100, help="updates between checkpoints")
     parser.add_argument("--log-every", type=int, default=20)
     parser.add_argument("--limit", type=int, default=0, help="use only this many training samples")
@@ -311,8 +328,9 @@ def main(argv=None) -> None:
 
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model)
-    model = AutoModelForSequenceClassification.from_pretrained(args.model, num_labels=2)
+    source = args.init or args.model
+    tokenizer = AutoTokenizer.from_pretrained(source)
+    model = AutoModelForSequenceClassification.from_pretrained(source, num_labels=2)
     run = RUNS / args.name
     run.mkdir(parents=True, exist_ok=True)
     write_json(run / "settings.json", vars(args))

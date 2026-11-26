@@ -78,6 +78,17 @@ notepad D:\Scanner\VibeSecurity\ai\training\runs\codebert-v2\test_report.json
 
 Nothing is connected to your scanner unless it passes and you agree.
 
+## Step 5 (only if it did not pass): try four setups
+
+```powershell
+D:\Scanner\VibeSecurity\ai\training\experiments.bat
+```
+
+It trains four variants one after another (expect an hour or more), chooses the best using
+validation data only, then tests that one against the same pass mark. `Ctrl+C` once stops it
+safely; running it again continues. At the end, send me `runs\experiments.json` and the test
+report it prints. Keep `data\cvefixes_v2.db`: this step needs it.
+
 ## If something goes wrong
 
 | Message | What to do |
