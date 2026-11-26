@@ -117,7 +117,8 @@ On 31 short hand-written examples it flagged 13 of 14 flawed and 9 of 17 safe fu
 In real code, where few functions are flawed, most hints will be wrong. Hints are "info",
 experimental, at most five per scan, and do not change the risk score. It also tells the AI review
 which functions to read first (that benefit has not been measured). `CODE_MODEL_ENABLED=0` turns it
-off. The model files in `ai/models/` are not in git.
+off. It needs `pip install -r backend/requirements-model.txt` and about 800 MB of memory; without
+them scans simply run without it. The model files in `ai/models/` are not in git.
 
 Attribution: trained on [CVEfixes](https://zenodo.org/records/13118970) (Bhandari, Naseer, Moonen;
 CC BY 4.0). Base model `microsoft/codebert-base`; its model page states no licence, so confirm the
