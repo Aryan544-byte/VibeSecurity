@@ -47,3 +47,26 @@ def test_same_origin_and_integrity_protected_scripts_are_not_flagged():
 
 def test_no_html_means_no_findings():
     assert check_script_integrity("", "https://app.example.com/") == []
+
+
+def test_cors_credentials_short_hsts_and_invalid_xcto():
+    bad_headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Credentials": "true",
+        "Strict-Transport-Security": "max-age=600",
+        "X-Content-Type-Options": "allow",
+    }
+    ids = {f["id"] for f in audit_headers(bad_headers, "https://example.com")}
+    assert {"cors_wildcard", "cors_credentials_wildcard", "weak_hsts_max_age", "invalid_x_content_type_options"} <= ids
+
+    good_headers = {
+        "Access-Control-Allow-Origin": "https://app.example.com",
+        "Access-Control-Allow-Credentials": "true",
+        "Vary": "Origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+        "Permissions-Policy": "camera=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+    }
+    assert audit_headers(good_headers, "https://example.com") == []

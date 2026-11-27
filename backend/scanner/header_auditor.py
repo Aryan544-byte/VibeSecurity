@@ -31,8 +31,9 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
             "evidence": url,
         })
 
-    # ── 2. CORS wildcard ─────────────────────────────────────────────────────
-    cors = headers_lower.get("access-control-allow-origin", "")
+    # ── 2. CORS wildcard & credentials ──────────────────────────────────────
+    cors = headers_lower.get("access-control-allow-origin", "").strip()
+    allow_creds = headers_lower.get("access-control-allow-credentials", "").strip().lower() == "true"
     if cors == "*":
         findings.append({
             "id": "cors_wildcard",
@@ -42,6 +43,26 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
             "technical": "Access-Control-Allow-Origin: * allows any website to make cross-origin requests to your API.",
             "business": "Any malicious website can make requests to your API on behalf of your logged-in users without their knowledge. This enables cross-site request forgery attacks.",
             "evidence": f"Access-Control-Allow-Origin: {cors}",
+        })
+        if allow_creds:
+            findings.append({
+                "id": "cors_credentials_wildcard",
+                "name": "Wildcard CORS Combined With Credentials Flag",
+                "severity": "critical",
+                "category": "CORS Misconfiguration",
+                "technical": "Server sets Access-Control-Allow-Origin: * alongside Access-Control-Allow-Credentials: true.",
+                "business": "Misconfigured credentialed CORS often indicates broken origin-validation middleware that may reflect attacker origins with cookies enabled.",
+                "evidence": "Access-Control-Allow-Origin: * + Access-Control-Allow-Credentials: true",
+            })
+    elif allow_creds and cors and "origin" not in headers_lower.get("vary", "").lower():
+        findings.append({
+            "id": "cors_credentials_missing_vary",
+            "name": "Credentialed CORS Response Missing Vary: Origin Header",
+            "severity": "medium",
+            "category": "CORS Misconfiguration",
+            "technical": "Server sends Access-Control-Allow-Origin + Access-Control-Allow-Credentials: true without 'Vary: Origin'.",
+            "business": "Shared CDNs or caches may cache an authenticated CORS response for one origin and serve it to untrusted origins.",
+            "evidence": f"Access-Control-Allow-Origin: {cors}; Vary: {headers_lower.get('vary', '(missing)')}",
         })
 
     # ── 3. Content Security Policy ───────────────────────────────────────────
@@ -80,6 +101,16 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
             "business": "Minor risk — browsers may misinterpret file types and execute malicious content uploaded by users.",
             "evidence": "Header not present",
         })
+    elif headers_lower["x-content-type-options"].strip().lower() != "nosniff":
+        findings.append({
+            "id": "invalid_x_content_type_options",
+            "name": "X-Content-Type-Options Header Not Set to 'nosniff'",
+            "severity": "low",
+            "category": "Missing Security Header",
+            "technical": f"X-Content-Type-Options is '{headers_lower['x-content-type-options']}' instead of 'nosniff'.",
+            "business": "Browsers ignore malformed X-Content-Type-Options values and may still sniff uploaded content as HTML or script.",
+            "evidence": f"X-Content-Type-Options: {headers_lower['x-content-type-options']}",
+        })
 
     # ── 6. Strict-Transport-Security ─────────────────────────────────────────
     if url.startswith("https://") and "strict-transport-security" not in headers_lower:
@@ -92,6 +123,20 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
             "business": "Attackers on the same network can force users onto HTTP and intercept all traffic, even if your site normally uses HTTPS.",
             "evidence": "Header not present",
         })
+    elif url.startswith("https://") and "strict-transport-security" in headers_lower:
+        hsts_val = headers_lower["strict-transport-security"]
+        m_age = re.search(r"max-age\s*=\s*(\d+)", hsts_val, re.IGNORECASE)
+        max_age = int(m_age.group(1)) if m_age else 0
+        if not m_age or max_age < 15_552_000:
+            findings.append({
+                "id": "weak_hsts_max_age",
+                "name": "Weak HSTS Header (max-age Too Short or Zero)",
+                "severity": "medium" if max_age == 0 else "low",
+                "category": "Transport Security",
+                "technical": f"Strict-Transport-Security sets max-age={max_age}s (recommended: >= 31536000 / 1 year).",
+                "business": "A short or zero HSTS max-age expires quickly (or disables HSTS), leaving returning users open to SSL-stripping attacks.",
+                "evidence": f"Strict-Transport-Security: {hsts_val[:120]}",
+            })
 
     # ── 7. Server header leaking version ─────────────────────────────────────
     server = headers_lower.get("server", "")

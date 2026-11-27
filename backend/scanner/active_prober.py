@@ -79,6 +79,9 @@ async def run_active_probes(base_url: str, bundle_urls: List[str], endpoints: Li
             '/docker-compose.yml', '/.aws/credentials',
             '/backup.sql', '/dump.sql', '/firebase.json', '/firestore.rules',
             '/supabase/config.toml', '/.DS_Store',
+            '/actuator/env', '/actuator/health', '/metrics',
+            '/phpinfo.php', '/server-status', '/wp-config.php.bak',
+            '/.htpasswd', '/elmah.axd',
         ]
         path_tasks = [probe_common_path(client, base_url, path) for path in common_paths]
         
@@ -429,13 +432,27 @@ async def probe_common_path(client: httpx.AsyncClient, base_url: str, path: str)
         res = await client.get(url, follow_redirects=True)
         if res.status_code == 200:
             content = res.text.lower()
-
-            # Vite dev server often returns the index.html for unknown paths (SPA fallback)
-            if ('<html' in content) or len(content) < 5:
+            if len(content) < 5:
                 return None
 
+            is_html = '<html' in content or '<!doctype html' in content
+            severity = "critical"
             is_sensitive = False
-            if 'package.json' in path and ('"dependencies"' in content or '"version"' in content):
+
+            # Server diagnostic HTML pages have strict multi-token non-SPA signatures
+            if 'phpinfo' in path:
+                if 'php version' in content and 'php credits' in content and 'configuration' in content:
+                    is_sensitive, severity = True, "high"
+            elif 'server-status' in path:
+                if 'apache server status for' in content and 'server uptime' in content:
+                    is_sensitive, severity = True, "medium"
+            elif 'elmah.axd' in path:
+                if 'error log for' in content and 'elmah' in content:
+                    is_sensitive, severity = True, "high"
+            elif is_html:
+                # Vite/React/Next SPAs often return index.html (HTTP 200) for unknown routes
+                return None
+            elif 'package.json' in path and ('"dependencies"' in content or '"version"' in content):
                 is_sensitive = True
             elif '.env' in path and ('=' in content and ('key' in content or 'password' in content or 'secret' in content or 'token' in content or 'url' in content)):
                 is_sensitive = True
@@ -457,15 +474,29 @@ async def probe_common_path(client: httpx.AsyncClient, base_url: str, path: str)
                 is_sensitive = True
             elif '.ds_store' in path.lower() and res.content.startswith(b'\x00\x00\x00\x01Bud1'):
                 is_sensitive = True
+            elif 'actuator/env' in path and ('"propertysources"' in content and ('"activeprofiles"' in content or '"systemproperties"' in content)):
+                is_sensitive = True
+            elif 'actuator/health' in path and ('"status"' in content and ('"components"' in content or '"diskspace"' in content or '"db"' in content)):
+                is_sensitive, severity = True, "medium"
+            elif path.endswith('/metrics') and ('# help ' in content and '# type ' in content):
+                is_sensitive, severity = True, "medium"
+            elif 'wp-config.php.bak' in path and ('db_name' in content and 'db_password' in content):
+                is_sensitive = True
+            elif '.htpasswd' in path and re.search(
+                r'^[A-Za-z0-9_.-]+:(?:\$apr1\$|\$2[aby]\$|\$5\$|\$6\$|\{SHA\}).+',
+                res.text,
+                re.MULTILINE,
+            ):
+                is_sensitive = True
 
             if is_sensitive:
                 return {
                     "id": "common_path_exposure",
                     "title": f"Sensitive File Exposed: {path}",
-                    "severity": "critical",
+                    "severity": severity,
                     "category": "Information Disclosure",
                     "technical_detail": f"Found exposed sensitive file at {url}",
-                    "business_impact": "Directly exposes application configuration, secrets, or internal deployment structures.",
+                    "business_impact": "Directly exposes application configuration, secrets, metrics, or internal deployment structures.",
                     "location": url,
                     "evidence": f"HTTP 200 and the content has the format of {path}. Contents are not stored.",
                     "fix_available": False,
@@ -480,29 +511,34 @@ async def probe_cors(client: httpx.AsyncClient, base_url: str, endpoint: str) ->
         endpoint = '/' + endpoint
     url = urljoin(base_url, endpoint)
     evil_origin = "https://evil-vibeguard-test.com"
-    try:
-        res = await client.options(url, headers={"Origin": evil_origin, "Access-Control-Request-Method": "GET"})
-        allow_origin = res.headers.get("Access-Control-Allow-Origin", "")
-        allow_creds = res.headers.get("Access-Control-Allow-Credentials", "")
-        
-        if allow_origin == evil_origin or allow_origin == "*":
-            if allow_creds.lower() == "true":
+    for origin in (evil_origin, "null"):
+        try:
+            res = await client.options(url, headers={"Origin": origin, "Access-Control-Request-Method": "GET"})
+            allow_origin = res.headers.get("Access-Control-Allow-Origin", "").strip()
+            allow_creds = res.headers.get("Access-Control-Allow-Credentials", "").strip()
+
+            if allow_creds.lower() == "true" and allow_origin in (origin, "*"):
+                is_null = origin == "null" and allow_origin == "null"
+                is_reflected = allow_origin == origin
                 return {
-                    "id": "cors_misconfig",
-                    "title": "Insecure CORS Policy",
-                    "severity": "high",
+                    "id": "cors_null_origin" if is_null else "cors_misconfig",
+                    "title": "CORS Accepts 'null' Origin With Credentials" if is_null else "Insecure CORS Policy",
+                    "severity": "critical" if is_reflected else "high",
                     "category": "Security Misconfiguration",
-                    "technical_detail": f"Endpoint reflects arbitrary Origin with credentials allowed.",
+                    "technical_detail": (
+                        "Endpoint trusts Origin: null alongside Access-Control-Allow-Credentials: true (bypassable via sandboxed iframes)."
+                        if is_null else "Endpoint reflects arbitrary Origin with credentials allowed."
+                    ),
                     "business_impact": "Attackers can perform Cross-Site Request Forgery (CSRF) and steal authenticated data from logged-in users.",
                     "location": url,
-                    "evidence": f"Access-Control-Allow-Origin: {allow_origin}, Access-Control-Allow-Credentials: {allow_creds}",
-                    # Only a reflected origin with credentials is exploitable in a browser
-                    "proof": allow_origin == evil_origin,
+                    "evidence": f"Origin: {origin} -> Access-Control-Allow-Origin: {allow_origin}, Access-Control-Allow-Credentials: {allow_creds}",
+                    # Reflected origin or null origin with credentials is directly exploitable in a browser
+                    "proof": is_reflected,
                     "fix_available": False,
                     "fix_code": None
                 }
-    except Exception:
-        pass
+        except Exception:
+            continue
     return None
 
 async def probe_graphql(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
@@ -849,6 +885,53 @@ async def probe_cookie_security(client: httpx.AsyncClient, base_url: str) -> Lis
             cookie_lower = cookie.lower()
             name = cookie.split("=")[0].strip()
             name_lower = name.lower()
+
+            # Check RFC 6265bis cookie prefix & SameSite=None rules on any cookie
+            has_secure = bool(re.search(r";\s*secure\b", cookie_lower))
+            has_samesite_none = bool(re.search(r";\s*samesite\s*=\s*none\b", cookie_lower))
+            has_path_root = bool(re.search(r";\s*path\s*=\s*/(?:\s*;|\s*$)", cookie_lower))
+            has_domain = bool(re.search(r";\s*domain\s*=", cookie_lower))
+
+            if has_samesite_none and not has_secure:
+                findings.append({
+                    "id": "cookie_samesite_none_insecure",
+                    "title": f"Cookie Sets SameSite=None Without Secure Flag: {name}",
+                    "severity": "high",
+                    "category": "Cookie Security",
+                    "technical_detail": f"Cookie '{name}' sets SameSite=None without the Secure attribute.",
+                    "business_impact": "Browsers reject SameSite=None cookies lacking Secure or expose cross-site cookies over plaintext HTTP.",
+                    "location": base_url,
+                    "evidence": f"Set-Cookie: {cookie[:100]}",
+                    "fix_available": False,
+                    "fix_code": None,
+                })
+
+            if name.startswith("__Host-") and (not has_secure or not has_path_root or has_domain):
+                findings.append({
+                    "id": "cookie_invalid_host_prefix",
+                    "title": f"__Host- Cookie Prefix Misconfigured: {name}",
+                    "severity": "medium",
+                    "category": "Cookie Security",
+                    "technical_detail": f"Cookie '{name}' uses __Host- prefix but violates RFC requirements (needs Secure, Path=/, and no Domain attribute).",
+                    "business_impact": "Improperly configured __Host- cookies are rejected by modern browsers or may weaken host-locked cookie guarantees.",
+                    "location": base_url,
+                    "evidence": f"Set-Cookie: {cookie[:100]}",
+                    "fix_available": False,
+                    "fix_code": None,
+                })
+            elif name.startswith("__Secure-") and not has_secure:
+                findings.append({
+                    "id": "cookie_invalid_secure_prefix",
+                    "title": f"__Secure- Cookie Prefix Missing Secure Flag: {name}",
+                    "severity": "medium",
+                    "category": "Cookie Security",
+                    "technical_detail": f"Cookie '{name}' uses __Secure- prefix without the Secure attribute.",
+                    "business_impact": "Modern browsers reject __Secure- cookies sent without Secure, breaking session integrity.",
+                    "location": base_url,
+                    "evidence": f"Set-Cookie: {cookie[:100]}",
+                    "fix_available": False,
+                    "fix_code": None,
+                })
 
             # Skip obvious non-secret UI/preference cookies even if they contain "user"
             if any(pref in name_lower for pref in (
