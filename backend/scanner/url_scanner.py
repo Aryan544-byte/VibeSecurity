@@ -50,6 +50,16 @@ _HYBRID_FP_SKIP_CATEGORIES = frozenset({
     "Missing Security Header",
     "Weak Security Policy",
 })
+# Header checks already performed accurately (and marked OBSERVED) by header_auditor;
+# prevent KB regexes / ML header anomalies from double-counting or false-firing on headers.
+_REDUNDANT_AI_HEADER_IDS = frozenset({
+    "KB-MISC-008",
+    "KB-MISC-009",
+    "KB-MISC-010",
+    "KB-MISC-011",
+    "KB-CLICK-001",
+    "ml_feature_anomaly_cors_wildcard",
+})
 _hybrid_meta_instance = None
 _hybrid_meta_attempted = False
 
@@ -426,18 +436,20 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
         )
         existing_ids = {f.get("id") for f in all_findings}
         for af in ai_result.get("findings", []):
-            if af.get("id") not in existing_ids:
-                all_findings.append(_format_finding(
-                    id=af.get("id", "ai_finding"),
-                    title=af.get("title", "AI/ML Finding"),
-                    severity=af.get("severity", "medium"),
-                    category=af.get("category", "AI Detection"),
-                    technical=af.get("technical_detail") or af.get("description", ""),
-                    business=af.get("business_impact") or af.get("remediation", "Review and remediate this AI-detected vulnerability."),
-                    location=af.get("location") or url,
-                    evidence=af.get("evidence"),
-                ))
-                existing_ids.add(af.get("id"))
+            af_id = af.get("id", "ai_finding")
+            if af_id in existing_ids or af_id in _REDUNDANT_AI_HEADER_IDS:
+                continue
+            all_findings.append(_format_finding(
+                id=af_id,
+                title=af.get("title", "AI/ML Finding"),
+                severity=af.get("severity", "medium"),
+                category=af.get("category", "AI Detection"),
+                technical=af.get("technical_detail") or af.get("description", ""),
+                business=af.get("business_impact") or af.get("remediation", "Review and remediate this AI-detected vulnerability."),
+                location=af.get("location") or url,
+                evidence=af.get("evidence"),
+            ))
+            existing_ids.add(af_id)
     except Exception as ai_exc:
         logger.warning(f"AI/ML engine step skipped due to error: {ai_exc}")
 
