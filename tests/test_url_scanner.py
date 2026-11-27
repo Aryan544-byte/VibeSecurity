@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from scanner.url_scanner import run_url_scan
+from scanner.url_scanner import _filter_url_false_positives, run_url_scan
 from utils.net_guard import BlockedTargetError, GuardedAsyncClient, is_public_url
 
 
@@ -34,3 +34,85 @@ def test_client_blocks_a_redirect_to_an_internal_address():
 
     with pytest.raises(BlockedTargetError):
         asyncio.run(go())
+
+
+def test_vendor_script_suspected_finding_is_downgraded_while_observed_kept():
+    findings = [
+        {
+            "id": "js_dom_xss_innerhtml",
+            "severity": "high",
+            "category": "Cross-Site Scripting (XSS)",
+            "verification": "suspected",
+            "location": "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "evidence": ".innerHTML=t",
+        },
+        {
+            "id": "no_sri",
+            "severity": "medium",
+            "category": "Missing Security Header",
+            "verification": "observed",
+            "location": "https://example.com/",
+            "evidence": "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+        },
+    ]
+    out, stats = _filter_url_false_positives(findings)
+    assert stats["vendor_downgraded"] == 1
+    assert out[0]["severity"] == "info"
+    assert out[0]["ai_false_positive"] is True
+    assert out[1]["severity"] == "medium"
+
+
+def test_hybrid_meta_downgrades_low_probability_suspected_finding():
+    class FakeHybrid:
+        def classify(self, **kwargs):
+            return {"available": True, "track": "tabular", "vulnerability_probability": 0.12}
+
+    sources = {
+        "app.js": "function renderLabel(el, text) { el.textContent = String(text || ''); return el; }"
+    }
+    findings = [
+        {
+            "id": "js_dom_xss_innerhtml",
+            "severity": "high",
+            "category": "Cross-Site Scripting (XSS)",
+            "verification": "suspected",
+            "location": "app.js",
+            "evidence": "el.textContent = String(text",
+        },
+        {
+            "id": "js_eval_with_fromcharcode",
+            "severity": "critical",
+            "category": "Obfuscation",
+            "verification": "suspected",
+            "location": "app.js",
+            "evidence": "el.textContent = String(text",
+        },
+    ]
+    out, stats = _filter_url_false_positives(findings, model_sources=sources, hybrid_clf=FakeHybrid())
+    assert stats["ml_downgraded"] == 1
+    assert out[0]["severity"] == "info"
+    assert out[0]["ai_false_positive"] is True
+    assert out[1]["severity"] == "critical"
+
+
+def test_hybrid_meta_preserves_high_probability_finding():
+    class FakeHybrid:
+        def classify(self, **kwargs):
+            return {"available": True, "track": "tabular", "vulnerability_probability": 0.72}
+
+    sources = {
+        "app.js": "function runQuery(db, id) { return db.execute('SELECT * FROM users WHERE id=' + id); }"
+    }
+    findings = [
+        {
+            "id": "js_sql_concat",
+            "severity": "high",
+            "category": "SQL Injection",
+            "verification": "suspected",
+            "location": "app.js",
+            "evidence": "SELECT * FROM users WHERE id=",
+        }
+    ]
+    out, stats = _filter_url_false_positives(findings, model_sources=sources, hybrid_clf=FakeHybrid())
+    assert stats["ml_downgraded"] == 0
+    assert out[0]["severity"] == "high"

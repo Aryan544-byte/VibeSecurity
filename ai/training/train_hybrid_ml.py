@@ -102,6 +102,7 @@ def extract_dataset(
     rows: List[Dict[str, Any]],
     extractor: FeatureExtractor,
     use_transformer: bool,
+    encoder_dir: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, float]], np.ndarray, np.ndarray]:
     feat_dicts: List[Dict[str, float]] = []
     embs: List[List[float]] = []
@@ -123,7 +124,7 @@ def extract_dataset(
                     og_by_idx.setdefault(idx, []).append(f)
 
     tsigs = (
-        extract_transformer_signals_batch([r["code"] for r in rows], batch_size=32)
+        extract_transformer_signals_batch([r["code"] for r in rows], model_dir=encoder_dir, batch_size=32)
         if use_transformer
         else [None] * len(rows)
     )
@@ -350,6 +351,16 @@ def train_track(
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Train GBDT + FT-Transformer Hybrid Meta-Classifier")
+    parser.add_argument("--encoder-dir", default="", help="Path to fine-tuned CodeBERT/UniXcoder folder")
+    parser.add_argument("--artifact-out", default=str(DEFAULT_ARTIFACT_PATH), help="Output JSON artifact path")
+    args = parser.parse_args()
+
+    encoder_dir = Path(args.encoder_dir) if args.encoder_dir else (ROOT / "ai" / "models" / "code-model")
+    out_path = Path(args.artifact_out)
+
     data_v2 = ROOT / "ai" / "training" / "data" / "v2"
     data_more = ROOT / "ai" / "training" / "data" / "v2more"
     train_path = (data_more / "train.jsonl") if (data_more / "train.jsonl").exists() else (data_v2 / "train.jsonl")
@@ -357,16 +368,16 @@ def main() -> None:
     val_rows = load_jsonl(data_v2 / "val.jsonl")
     test_rows = load_jsonl(data_v2 / "test.jsonl")
 
-    code_model_ready = (ROOT / "ai" / "models" / "code-model" / "config.json").is_file()
+    code_model_ready = (encoder_dir / "config.json").is_file()
     print(
         f"Training hybrid meta-classifier: train={len(train_rows)} ({train_path.parent.name}), "
-        f"val={len(val_rows)}, test={len(test_rows)}, codebert_active={code_model_ready}"
+        f"val={len(val_rows)}, test={len(test_rows)}, encoder={encoder_dir if code_model_ready else 'none'}"
     )
 
     ext = FeatureExtractor()
-    tr_dicts, tr_embs, y_tr = extract_dataset(train_rows, ext, use_transformer=code_model_ready)
-    val_dicts, val_embs, y_val = extract_dataset(val_rows, ext, use_transformer=code_model_ready)
-    te_dicts, te_embs, y_te = extract_dataset(test_rows, ext, use_transformer=code_model_ready)
+    tr_dicts, tr_embs, y_tr = extract_dataset(train_rows, ext, use_transformer=code_model_ready, encoder_dir=encoder_dir)
+    val_dicts, val_embs, y_val = extract_dataset(val_rows, ext, use_transformer=code_model_ready, encoder_dir=encoder_dir)
+    te_dicts, te_embs, y_te = extract_dataset(test_rows, ext, use_transformer=code_model_ready, encoder_dir=encoder_dir)
 
     tracks: Dict[str, Any] = {}
     tracks["tabular"] = train_track(
@@ -396,15 +407,16 @@ def main() -> None:
             "val_samples": len(val_rows),
             "test_samples": len(test_rows),
             "codebert_base_used": code_model_ready,
+            "encoder_dir": str(encoder_dir) if code_model_ready else None,
             "models": ["lightgbm", "xgboost", "catboost", "ft_transformer"],
         },
         "pca": pca_payload,
         "tracks": tracks,
     }
-    DEFAULT_ARTIFACT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    DEFAULT_ARTIFACT_PATH.write_text(json.dumps(artifact), encoding="utf-8")
-    size_kb = DEFAULT_ARTIFACT_PATH.stat().st_size / 1024
-    print(f"\nSaved portable hybrid meta artifact -> {DEFAULT_ARTIFACT_PATH} ({size_kb:.1f} KB)")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(artifact), encoding="utf-8")
+    size_kb = out_path.stat().st_size / 1024
+    print(f"\nSaved portable hybrid meta artifact -> {out_path} ({size_kb:.1f} KB)")
 
 
 if __name__ == "__main__":

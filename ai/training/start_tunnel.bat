@@ -17,4 +17,4 @@ echo   https://two-three-random-words.trycloudflare.com
 echo That changing address is what you put in MODEL_SERVICE_URL on your website's
 echo server. It stops working when you close this window. Leave it open.
 echo.
-cloudflared tunnel --url http://127.0.0.1:8800
+cloudflared tunnel --protocol http2 --url http://127.0.0.1:8800
