@@ -1,7 +1,8 @@
 import asyncio
+import os
 import time
 import uuid
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional, Tuple
 
 from scanner.bundle_fetcher import fetch_bundles
 from scanner.secret_scanner import scan_for_secrets
@@ -19,10 +20,127 @@ from scanner.ai_discovery import redact_text
 from utils.logger import get_logger
 from utils.net_guard import is_public_url_async
 from utils.helpers import calculate_risk_score, clean_url, is_valid_url
-# Add at top of url_scanner.py
-from scanner.ai_analyzer import check_ai_available, verify_suspected_findings
+from scanner.ai_analyzer import (
+    _extract_snippet_for_finding,
+    check_ai_available,
+    verify_suspected_findings,
+)
 
 logger = get_logger(__name__)
+
+_VENDOR_SCRIPT_HOSTS = (
+    "googlesyndication.com",
+    "doubleclick.net",
+    "googletagmanager.com",
+    "google-analytics.com",
+    "connect.facebook.net",
+    "static.cloudflareinsights.com",
+    "cdn.segment.com",
+    "js.intercomcdn.com",
+    "widget.intercom.io",
+    "browser.sentry-cdn.com",
+    "cdn.mxpnl.com",
+    "static.hotjar.com",
+    "clarity.ms",
+)
+_HYBRID_FP_SKIP_CATEGORIES = frozenset({
+    "Exposed API Key",
+    "Exposed Credential",
+    "Exposed Webhook",
+    "Missing Security Header",
+    "Weak Security Policy",
+})
+_hybrid_meta_instance = None
+_hybrid_meta_attempted = False
+
+
+def _get_hybrid_meta():
+    """Lazy-load HybridMetaClassifier once; returns None if unavailable."""
+    global _hybrid_meta_instance, _hybrid_meta_attempted
+    if _hybrid_meta_attempted:
+        return _hybrid_meta_instance
+    _hybrid_meta_attempted = True
+    try:
+        from ai.hybrid_meta import HybridMetaClassifier
+
+        clf = HybridMetaClassifier()
+        _hybrid_meta_instance = clf if clf.is_available else None
+    except Exception as exc:
+        logger.debug(f"HybridMetaClassifier unavailable for URL scanner: {exc}")
+        _hybrid_meta_instance = None
+    return _hybrid_meta_instance
+
+
+def _is_vendor_script_finding(finding: Dict[str, Any]) -> bool:
+    """Return True when a suspected JS finding originates from a known vendor/analytics URL."""
+    haystack = f"{finding.get('location') or ''} {finding.get('evidence') or ''}".lower()
+    return any(host in haystack for host in _VENDOR_SCRIPT_HOSTS)
+
+
+def _filter_url_false_positives(
+    findings: List[Dict[str, Any]],
+    model_sources: Optional[Dict[str, str]] = None,
+    response_headers: Optional[Dict[str, str]] = None,
+    hybrid_clf=None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """
+    Downgrade suspected URL/JS false positives using:
+    1) Known third-party vendor/analytics script filtering.
+    2) HybridMetaClassifier (LightGBM/XGBoost/CatBoost/FT-Transformer) on readable scripts.
+    Never modifies 'proven'/'observed' findings, exposed secrets, or non-vendor criticals.
+    """
+    stats = {"vendor_downgraded": 0, "ml_downgraded": 0}
+    if os.getenv("ML_FP_FILTER", "1") == "0" or not findings:
+        return findings, stats
+
+    clf = hybrid_clf if hybrid_clf is not None else (_get_hybrid_meta() if model_sources else None)
+    use_transformer = os.getenv("HYBRID_URL_USE_TRANSFORMER", "0") == "1"
+
+    for f in findings:
+        verif = f.get("verification", verification.SUSPECTED)
+        if verif in (verification.PROVEN, verification.OBSERVED):
+            continue
+        fid = str(f.get("id", ""))
+        cat = str(f.get("category", ""))
+        sev = str(f.get("severity", "info")).lower()
+        if fid.startswith(("model_hint", "ai_suspected:")) or cat in _HYBRID_FP_SKIP_CATEGORIES:
+            continue
+        if sev not in ("critical", "high", "medium"):
+            continue
+
+        if _is_vendor_script_finding(f):
+            f["severity"] = "info"
+            f["ai_false_positive"] = True
+            f["ai_reasoning"] = "Downgraded: heuristic match inside third-party vendor/analytics script."
+            stats["vendor_downgraded"] += 1
+            continue
+
+        if sev == "critical" or clf is None or not model_sources:
+            continue
+
+        snippet = _extract_snippet_for_finding(f, model_sources)
+        if len(snippet) < 60:
+            continue
+
+        try:
+            res = clf.classify(
+                code=snippet,
+                headers=response_headers,
+                rule_findings=[f],
+                use_transformer=use_transformer,
+            )
+        except Exception as exc:
+            logger.debug(f"HybridMetaClassifier check skipped for {fid}: {exc}")
+            continue
+
+        if res.get("available") and float(res.get("vulnerability_probability", 1.0)) < 0.25:
+            p_vuln = float(res["vulnerability_probability"])
+            f["severity"] = "info"
+            f["ai_false_positive"] = True
+            f["ai_reasoning"] = f"Downgraded by Hybrid ML ({res.get('track', 'tabular')} p_vuln={p_vuln:.2f} < 0.25)."
+            stats["ml_downgraded"] += 1
+
+    return findings, stats
 
 
 async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str, Any]:
@@ -323,6 +441,18 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
     except Exception as ai_exc:
         logger.warning(f"AI/ML engine step skipped due to error: {ai_exc}")
 
+    # ── Step 11.5: Vendor-Script & Hybrid ML False-Positive Filter ──────────
+    ml_fp_meta = {"vendor_downgraded": 0, "ml_downgraded": 0}
+    try:
+        all_findings, ml_fp_meta = await asyncio.to_thread(
+            _filter_url_false_positives,
+            all_findings,
+            model_sources or None,
+            response_headers,
+        )
+    except Exception as ml_fp_exc:
+        logger.debug(f"Hybrid ML FP filter skipped: {ml_fp_exc}")
+
     # ── Step 12: Second-Pass LLM False-Positive Filter ──────────────────────
     # Triage suspected heuristic alerts when Groq/Ollama is configured; safe no-op otherwise.
     fp_meta: Dict[str, Any] = {"status": "unavailable", "suppressed": 0, "downgraded": 0}
@@ -340,6 +470,7 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
     all_findings = verification.order(all_findings)
     risk_score = _calculate_score(all_findings)
 
+    ml_fp_total = ml_fp_meta["vendor_downgraded"] + ml_fp_meta["ml_downgraded"]
     result = {
         "scan_id": scan_id,
         "url": url,
@@ -358,7 +489,8 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
         "supabase_detected": rls_result.get("supabase_found", False),
         "code_model": model_res.get("status"),
         "ai_review": ai_rev.get("status") if ai_rev else None,
-        "ai_fp_filtered": fp_meta.get("suppressed", 0) + fp_meta.get("downgraded", 0),
+        "ai_fp_filtered": fp_meta.get("suppressed", 0) + fp_meta.get("downgraded", 0) + ml_fp_total,
+        "ml_fp_filtered": ml_fp_total,
     }
 
     # ── Check AI availability ─────────────────────────────────────────────────

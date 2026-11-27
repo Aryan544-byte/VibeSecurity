@@ -10,6 +10,7 @@ import os
 import random
 import shutil
 import signal
+import time
 from pathlib import Path
 
 import torch
@@ -137,6 +138,19 @@ def predict(model, tokenizer, rows, args, device) -> list:
     return scores
 
 
+def _replace_dir(src: Path, dst: Path) -> None:
+    """Windows-safe directory swap (retries briefly if AV/indexer scans freshly written files)."""
+    for attempt in range(8):
+        try:
+            shutil.rmtree(dst, ignore_errors=True)
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == 7:
+                raise
+            time.sleep(0.3 * (attempt + 1))
+
+
 def save_checkpoint(run: Path, model, optimizer, scheduler, scaler, state: dict, keep: int = 2) -> None:
     """Complete the new checkpoint on disk before any old one is removed."""
     name = f"step-{state['step']:08d}"
@@ -153,8 +167,7 @@ def save_checkpoint(run: Path, model, optimizer, scheduler, scaler, state: dict,
     }, tmp / "state.pt")
     write_json(tmp / "progress.json", state)
     final = run / name
-    shutil.rmtree(final, ignore_errors=True)
-    os.replace(tmp, final)
+    _replace_dir(tmp, final)
     for old in sorted(run.glob("step-*"))[:-keep]:
         shutil.rmtree(old, ignore_errors=True)
 
@@ -191,7 +204,7 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
     loss_fn = torch.nn.CrossEntropyLoss(weight=weights)
 
     # step: optimizer updates done. batch: position inside the current epoch.
-    state = {"epoch": 0, "batch": 0, "step": 0, "best": -1.0, "samples": len(train_rows),
+    state = {"epoch": 0, "batch": 0, "step": 0, "best": -1.0, "best_ap": -1.0, "samples": len(train_rows),
              "batch_size": args.batch, "accumulate": args.accumulate, "freeze": args.freeze_layers,
              "pair_loss": args.pair_loss}
     checkpoint = latest_checkpoint(run)
@@ -271,17 +284,19 @@ def train(model, tokenizer, train_rows, val_rows, args, run: Path, device) -> di
             log(f"Validation: {result}")
             with open(run / "metrics.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(result) + "\n")
-            # With pairs, telling a flaw from its own fix is the sharper test
+            # With pairs, telling a flaw from its own fix is the sharper test;
+            # break ties by average_precision so better-calibrated epochs replace early ties.
             quality = result["pair_accuracy"] if result["pair_accuracy"] is not None else result["average_precision"]
-            if quality > state["best"]:
+            ap = result["average_precision"]
+            if (quality, ap) > (state["best"], state.get("best_ap", -1.0)):
                 state["best"] = quality
+                state["best_ap"] = ap
                 tmp = run / "best.tmp"
                 shutil.rmtree(tmp, ignore_errors=True)
                 model.save_pretrained(tmp)
                 tokenizer.save_pretrained(tmp)
                 write_json(tmp / "vibe.json", {**result, "max_length": args.max_length})
-                shutil.rmtree(run / "best", ignore_errors=True)
-                os.replace(tmp, run / "best")
+                _replace_dir(tmp, run / "best")
                 log(f"New best model saved to {run / 'best'}")
             state["epoch"] += 1
             state["batch"] = 0
