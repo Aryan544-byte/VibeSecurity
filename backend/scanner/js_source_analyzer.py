@@ -508,6 +508,36 @@ def analyze_html_source(html_content: str, page_url: str) -> List[Dict[str, Any]
             ))
             break
 
+    # 5. External target="_blank" links missing rel="noopener" (Reverse Tabnabbing)
+    page_host = (urlparse(page_url).hostname or "").lower()
+    unsafe_blank_urls: List[str] = []
+    for tag_m in re.finditer(r'<a\b[^>]*>', html_content, re.IGNORECASE):
+        tag = tag_m.group(0)
+        if not re.search(r'\btarget\s*=\s*["\']?_blank["\']?', tag, re.IGNORECASE):
+            continue
+        href_m = re.search(r'\bhref\s*=\s*["\'](https?://[^"\']+)["\']', tag, re.IGNORECASE)
+        if not href_m:
+            continue
+        link_host = (urlparse(href_m.group(1)).hostname or "").lower()
+        if not link_host or (page_host and link_host == page_host):
+            continue
+        rel_m = re.search(r'\brel\s*=\s*["\']([^"\']*)["\']', tag, re.IGNORECASE)
+        rel_val = rel_m.group(1).lower() if rel_m else ""
+        if "noopener" not in rel_val and "noreferrer" not in rel_val:
+            unsafe_blank_urls.append(href_m.group(1))
+    if unsafe_blank_urls:
+        findings.append(_f(
+            "tabnabbing_missing_noopener",
+            "External target='_blank' Links Missing rel='noopener noreferrer'",
+            "low",
+            "Reverse Tabnabbing",
+            f"{len(unsafe_blank_urls)} external link(s) use target='_blank' without rel='noopener' or 'noreferrer'.",
+            "On older browsers or relaxed COOP configurations, opened third-party pages can navigate window.opener to a phishing page.",
+            "; ".join(unsafe_blank_urls[:3]),
+            '<a href="https://example.com" target="_blank" rel="noopener noreferrer">Link</a>',
+            page_url,
+        ))
+
     return findings
 
 

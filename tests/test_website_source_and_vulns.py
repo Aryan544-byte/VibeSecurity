@@ -612,3 +612,80 @@ def test_second_pass_llm_verifier_and_ollama_fallback(monkeypatch):
         verify_suspected_findings(findings, transport=httpx.MockTransport(lambda r: httpx.Response(500)))
     )
     assert err_meta["status"] == "failed" and len(keep_all) == 4
+
+
+def test_new_passive_and_active_web_checks(monkeypatch):
+    import scanner.active_prober as ap
+    import scanner.js_source_analyzer as jsa
+    import scanner.vulnerability_scanner as vs
+
+    # 1. Reverse tabnabbing (external target=_blank without rel=noopener, ignores same-origin and safe rel)
+    html = (
+        '<a href="/local" target="_blank">local</a>'
+        '<a href="https://safe.example.org" target="_blank" rel="noopener noreferrer">safe</a>'
+        '<a href="https://external-partner.org/page" target="_blank">unsafe</a>'
+    )
+    tab_hits = jsa.analyze_html_source(html, "https://app.example.com/")
+    assert [f["id"] for f in tab_hits] == ["tabnabbing_missing_noopener"]
+
+    # 2. Passive TLS & Email DNS checks via clean helper monkeypatching
+    monkeypatch.setattr(vs, "_inspect_tls_sync", lambda host, port=443: {"days_left": -2, "untrusted": False, "weak_tls": ["TLSv1.0"]})
+    monkeypatch.setattr(vs, "_query_dns_email_sync", lambda host: {"ok": True, "spf": ["v=spf1 +all"], "dmarc": ["v=DMARC1; p=none"]})
+    tls_dns_hits = asyncio.run(vs.probe_tls_certificate("https://live-site.org")) + asyncio.run(vs.probe_email_dns_security("https://live-site.org"))
+    assert {f["id"] for f in tls_dns_hits} == {"cert_expired", "weak_tls_version", "permissive_spf_record", "weak_dmarc_policy"}
+
+    # Clean TLS & DMARC/SPF produces zero findings
+    monkeypatch.setattr(vs, "_inspect_tls_sync", lambda host, port=443: {"days_left": 60, "untrusted": False, "weak_tls": []})
+    monkeypatch.setattr(vs, "_query_dns_email_sync", lambda host: {"ok": True, "spf": ["v=spf1 -all"], "dmarc": ["v=DMARC1; p=reject"]})
+    assert asyncio.run(vs.probe_tls_certificate("https://live-site.org")) == []
+    assert asyncio.run(vs.probe_email_dns_security("https://live-site.org")) == []
+
+    # 3. Cookie prefix, SameSite=None, CORS null origin, Spring/Prometheus/WPA paths, SQLi, SSTI, CRLF
+    def web_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        query = request.url.query.decode("utf-8", errors="ignore")
+        if path == "/" and request.method == "GET" and not query:
+            return httpx.Response(
+                200,
+                text="<html>Welcome</html>",
+                headers=[
+                    ("Set-Cookie", "anon=1; SameSite=None"),
+                    ("Set-Cookie", "__Host-sid=abc; Domain=site.test; Path=/; Secure"),
+                    ("Set-Cookie", "__Secure-pref=1"),
+                ],
+            )
+        if request.method == "OPTIONS" and request.headers.get("origin") == "null":
+            return httpx.Response(204, headers={"Access-Control-Allow-Origin": "null", "Access-Control-Allow-Credentials": "true"})
+        if path == "/actuator/env":
+            return httpx.Response(200, text='{"activeProfiles":["prod"],"propertySources":[{"name":"env"}]}')
+        if path == "/metrics":
+            return httpx.Response(200, text="# HELP http_requests Total\n# TYPE http_requests counter\nhttp_requests 10\n")
+        if "1%27" in query or "1'" in query:
+            return httpx.Response(500, text="PG::SyntaxError: unterminated quoted string at or near \"'\"")
+        if "719" in query:
+            return httpx.Response(200, text="Hello 659323")
+        if "X-Vibe-CRLF" in query:
+            return httpx.Response(200, headers={"X-Vibe-CRLF": "injected"}, text="ok")
+        return httpx.Response(404, text="not found")
+
+    async def check_probes():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(web_handler)) as client:
+            cookie_ids = {f["id"] for f in await ap.probe_cookie_security(client, "https://site.test")}
+            assert {"cookie_samesite_none_insecure", "cookie_invalid_host_prefix", "cookie_invalid_secure_prefix"} <= cookie_ids
+
+            cors_res = await ap.probe_cors(client, "https://site.test", "/api/me")
+            assert cors_res and cors_res["id"] == "cors_null_origin" and cors_res["severity"] == "critical"
+
+            act_res = await ap.probe_common_path(client, "https://site.test", "/actuator/env")
+            met_res = await ap.probe_common_path(client, "https://site.test", "/metrics")
+            assert act_res and act_res["severity"] == "critical"
+            assert met_res and met_res["severity"] == "medium"
+
+            sqli_res = await vs.probe_sqli_errors(client, "https://site.test")
+            ssti_res = await vs.probe_ssti(client, "https://site.test")
+            crlf_res = await vs.probe_crlf_injection(client, "https://site.test")
+            assert sqli_res and sqli_res["id"] == "sqli_error_probe"
+            assert ssti_res and ssti_res["id"] == "ssti_detected"
+            assert crlf_res and crlf_res["id"] == "crlf_injection"
+
+    asyncio.run(check_probes())
