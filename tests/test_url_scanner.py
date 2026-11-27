@@ -116,3 +116,33 @@ def test_hybrid_meta_preserves_high_probability_finding():
     out, stats = _filter_url_false_positives(findings, model_sources=sources, hybrid_clf=FakeHybrid())
     assert stats["ml_downgraded"] == 0
     assert out[0]["severity"] == "high"
+
+
+def test_kb_header_signatures_do_not_false_trigger_when_headers_present(tmp_path):
+    from ai.vuln_knowledge_base import VulnKnowledgeBase
+
+    kb = VulnKnowledgeBase(db_path=str(tmp_path / "kb.db"))
+    secure_headers = {
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "content-security-policy": "default-src 'self'",
+        "x-frame-options": "DENY",
+        "x-content-type-options": "nosniff",
+        "content-type": "text/html; charset=utf-8",
+    }
+    hits = {f["id"] for f in kb.scan_content(headers=secure_headers)}
+    assert "KB-MISC-008" not in hits
+    assert "KB-MISC-009" not in hits
+    assert "KB-MISC-011" not in hits
+    assert "KB-CLICK-001" not in hits
+
+
+def test_kb_header_signatures_fire_only_when_header_actually_missing(tmp_path):
+    from ai.vuln_knowledge_base import VulnKnowledgeBase
+
+    kb = VulnKnowledgeBase(db_path=str(tmp_path / "kb.db"))
+    incomplete_headers = {
+        "server": "cloudflare",
+        "content-type": "text/html; charset=utf-8",
+    }
+    hits = {f["id"] for f in kb.scan_content(headers=incomplete_headers)}
+    assert {"KB-MISC-009", "KB-MISC-011", "KB-CLICK-001"} <= hits
