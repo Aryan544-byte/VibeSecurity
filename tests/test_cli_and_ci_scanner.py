@@ -513,3 +513,25 @@ def test_slopsquatting_detection_flags_404_and_skips_scoped_npm(monkeypatch):
         "dep:slopsquatting:PyPI:hallucinated-py-pkg",
     }
 
+
+def test_schema_and_rls_allow_readonly_profiles_and_realtime_but_flag_writable_priv_tables():
+    from scanner.schema_analyzer import analyze_schema
+
+    root = Path(__file__).resolve().parent.parent
+    schema_sql = (root / "frontend" / "supabase_schema.sql").read_text(encoding="utf-8")
+    mig_sql = (root / "frontend" / "supabase_migrations" / "20261126_private_alert_channel.sql").read_text(encoding="utf-8")
+
+    assert [f for f in analyze_schema(schema_sql) if f["id"] != "schema_looks_ok"] == []
+    assert [f for f in analyze_rls_policies(schema_sql) if f["id"] != "rls_looks_ok"] == []
+    assert [f for f in analyze_schema(mig_sql) if f["id"] != "schema_looks_ok"] == []
+    assert [f for f in analyze_rls_policies(mig_sql) if f["id"] != "rls_looks_ok"] == []
+
+    # Writable profiles table (has FOR UPDATE policy) MUST still be flagged as critical!
+    writable_sql = (
+        "create table public.profiles (id uuid primary key, plan text default 'free');\n"
+        "alter table public.profiles enable row level security;\n"
+        "create policy \"edit_own\" on public.profiles for update using (auth.uid() = id);\n"
+    )
+    assert "schema_privilege_profiles" in {f["id"] for f in analyze_schema(writable_sql)}
+
+

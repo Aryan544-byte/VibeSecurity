@@ -83,8 +83,16 @@ def analyze_rls_policies(sql_code: str) -> List[Dict[str, Any]]:
         sql_lower
     )
     has_create_policy = re.search(r'create\s+policy', sql_lower)
+    policy_targets = [
+        t.strip('"').lower()
+        for t in re.findall(r'create\s+policy\s+(?:"[^"]+"|\w+)\s+on\s+([a-zA-Z0-9_."]+)', sql_lower)
+    ]
+    has_create_table = bool(re.search(r'create\s+table\b', sql_lower))
+    only_system_tables = bool(policy_targets) and not has_create_table and all(
+        t in {"realtime.messages", "storage.objects", "storage.buckets"} for t in policy_targets
+    )
 
-    if has_create_policy and not has_enable_rls:
+    if has_create_policy and not has_enable_rls and not only_system_tables:
         findings.append({
             "id": "rls_not_enabled",
             "name": "RLS Policies Defined But RLS Not Enabled on Table",
@@ -176,12 +184,27 @@ def analyze_rls_policies(sql_code: str) -> List[Dict[str, Any]]:
     # ── 6. Privilege escalation risk — sensitive columns ─────────────────────
     sql_no_comments = re.sub(r"/\*.*?\*/", " ", sql_code, flags=re.DOTALL)
     sql_no_comments = re.sub(r"--[^\n]*", "", sql_no_comments)
+    has_create_table_sql = bool(re.search(r'\bcreate\s+table\b', sql_no_comments, re.IGNORECASE))
+    policy_blocks = re.findall(r'create\s+policy\b[^;]*;', sql_no_comments, re.IGNORECASE | re.DOTALL)
+    if policy_blocks and has_create_table_sql:
+        # Full schema file: only flag privilege columns inside write-capable policies
+        policy_scope = "\n".join(
+            blk for blk in policy_blocks
+            if re.search(r'\bfor\s+(?:insert|update|all)\b', blk, re.IGNORECASE)
+            or not re.search(r'\bfor\s+(?:select|delete)\b', blk, re.IGNORECASE)
+        )
+    elif policy_blocks:
+        # Policy-only snippet: scan the policies themselves (strip `TO role` clause)
+        policy_scope = re.sub(r'\bto\s+(?:authenticated|anon|public|service_role)\b', '', "\n".join(policy_blocks), flags=re.IGNORECASE)
+    else:
+        policy_scope = sql_no_comments
+
     sensitive_col_pattern = re.compile(
         r'\b(is_premium|is_admin|role|subscription_status|plan|subscription_tier'
         r'|is_superuser|admin|stripe_status|credits|quota)\b',
         re.IGNORECASE
     )
-    priv_matches = sensitive_col_pattern.findall(sql_no_comments)
+    priv_matches = sensitive_col_pattern.findall(policy_scope)
     if priv_matches:
         unique_cols = list(set(priv_matches))
         findings.append({

@@ -25,6 +25,47 @@ SENSITIVE_COLUMNS = [
 ]
 
 
+def _policies_for_table(schema_sql: str, table_name: str) -> List[str]:
+    tbl = re.escape(table_name.lower())
+    return re.findall(
+        rf'create\s+policy\s+(?:"[^"]+"|\w+)\s+on\s+(?:"?\w+"?\.)?"?{tbl}"?\b[^;]*;',
+        schema_sql,
+        re.IGNORECASE | re.DOTALL,
+    )
+
+
+def _rls_enabled_for_table(schema_sql: str, table_name: str) -> bool:
+    tbl = re.escape(table_name.lower())
+    return bool(re.search(
+        rf'alter\s+table\s+(?:"?\w+"?\.)?"?{tbl}"?\s+enable\s+row\s+level\s+security',
+        schema_sql,
+        re.IGNORECASE,
+    ))
+
+
+def _table_allows_client_writes(schema_sql: str, table_name: str) -> bool:
+    """True unless RLS is enabled on the table and no INSERT/UPDATE/ALL policy exists."""
+    if not _rls_enabled_for_table(schema_sql, table_name):
+        return True
+    for pol in _policies_for_table(schema_sql, table_name):
+        if re.search(r'\bfor\s+(?:insert|update|all)\b', pol, re.IGNORECASE):
+            return True
+        if not re.search(r'\bfor\s+(?:select|delete)\b', pol, re.IGNORECASE):
+            return True  # Omitting FOR in Postgres applies to ALL commands
+    return False
+
+
+def _table_enforces_user_id_insert(schema_sql: str, table_name: str) -> bool:
+    """True when RLS is enabled and an INSERT/ALL policy checks auth.uid() against user_id."""
+    if not _rls_enabled_for_table(schema_sql, table_name):
+        return False
+    for pol in _policies_for_table(schema_sql, table_name):
+        if re.search(r'\bfor\s+(?:insert|all)\b', pol, re.IGNORECASE) or not re.search(r'\bfor\s+(?:select|update|delete)\b', pol, re.IGNORECASE):
+            if re.search(r'with\s+check\s*\([^;]*(?:auth\.uid\s*\(\s*\)[^;]*user_id|user_id[^;]*auth\.uid\s*\(\s*\))', pol, re.IGNORECASE | re.DOTALL):
+                return True
+    return False
+
+
 def analyze_schema(schema_sql: str) -> List[Dict[str, Any]]:
     """
     Analyze CREATE TABLE SQL and Firebase/Supabase security rules
@@ -61,7 +102,7 @@ def analyze_schema(schema_sql: str) -> List[Dict[str, Any]]:
             if col in col_names_lower
         ]
 
-        if found_priv_cols:
+        if found_priv_cols and _table_allows_client_writes(schema_sql, table_name):
             is_user_table = any(
                 name in table_name.lower()
                 for name in ["profile", "user", "account", "member", "customer"]
@@ -190,7 +231,7 @@ def analyze_schema(schema_sql: str) -> List[Dict[str, Any]]:
                 table_block = table_block_match.group(1)
                 # Check if user_id has a DEFAULT using auth.uid()
                 uid_default = bool(re.search(r'user_id[^,\n]*default[^,\n]*auth\.uid', table_block))
-                if not uid_default:
+                if not uid_default and not _table_enforces_user_id_insert(schema_sql, table_name):
                     findings.append({
                         "id": f"schema_user_id_no_default_{table_name}",
                         "name": f"Table '{table_name}': user_id Column Has No auth.uid() Default",
@@ -356,8 +397,13 @@ def _check_advanced_schema_security(schema_sql: str, findings: list):
     select_policies = re.findall(r'for\s+select\b', sql_lower)
     update_policies = re.findall(r'for\s+(?:update|delete)\b', sql_lower)
     all_policies = re.findall(r'for\s+all\b', sql_lower)
+    policy_targets = [
+        t.strip('"').lower()
+        for t in re.findall(r'create\s+policy\s+(?:"[^"]+"|\w+)\s+on\s+([a-zA-Z0-9_."]+)', sql_lower)
+    ]
+    only_realtime_broadcast = bool(policy_targets) and all(t == "realtime.messages" for t in policy_targets)
 
-    if select_policies and not update_policies and not all_policies:
+    if select_policies and not update_policies and not all_policies and not only_realtime_broadcast:
         findings.append({
             "id": "schema_missing_update_delete_policy",
             "name": "SELECT Policy Found But No UPDATE/DELETE Ownership Policy",
@@ -682,20 +728,35 @@ def _parse_tables(sql: str) -> dict:
 def _parse_columns(columns_block: str) -> List[str]:
     """Extract column names from a CREATE TABLE body."""
     columns = []
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    for ch in columns_block:
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        parts.append("".join(buf))
 
-    for line in columns_block.split('\n'):
-        line = line.strip().rstrip(',')
-
-        if not line:
-            continue
-        if re.match(
-            r'^(PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK|CONSTRAINT|INDEX)',
-            line, re.IGNORECASE
-        ):
-            continue
-
-        col_match = re.match(r'^\"?(\w+)\"?\s+\w+', line)
-        if col_match:
-            columns.append(col_match.group(1).lower())
+    for part in parts:
+        for line in part.splitlines():
+            line = line.strip()
+            if not line or line.startswith("--"):
+                continue
+            if re.match(
+                r'^(PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK|CONSTRAINT|INDEX)',
+                line, re.IGNORECASE
+            ):
+                break
+            col_match = re.match(r'^\"?(\w+)\"?\s+\w+', line)
+            if col_match:
+                columns.append(col_match.group(1).lower())
+            break
 
     return columns
