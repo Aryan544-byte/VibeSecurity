@@ -1196,6 +1196,234 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
             )
         })
 
+    # ── 31. Timing Side-Channel in Secret / Signature Comparison (CWE-208) ──
+    has_const_time = bool(re.search(r'\b(?:timingSafeEqual|compare_digest)\b', code))
+    timing_match = None
+    if not has_const_time:
+        timing_match = re.search(
+            r'\b(?:signature|sig|hmac|digest|webhook_secret|api_key|apiKey|reset_token|csrf_token|auth_token)\b'
+            r'\s*(?:===|!==|==|!=)\s*'
+            r'(?!(?:null|undefined|None|True|False|""|\'\'|0)\b)[A-Za-z_][A-Za-z0-9_.\[\]\'"]*',
+            code,
+        )
+    if timing_match:
+        findings.append({
+            "id": "timing_unsafe_secret_compare",
+            "name": "Non-Constant-Time Secret / Signature Comparison (CWE-208)",
+            "severity": "high",
+            "category": "Cryptographic Timing Attack",
+            "technical": (
+                "Secret token or cryptographic signature is compared using standard `==` / `===` instead of "
+                "a constant-time comparison (`crypto.timingSafeEqual` or `hmac.compare_digest`)."
+            ),
+            "business": (
+                "Standard string comparison exits early on the first mismatched byte, allowing attackers to leak "
+                "valid API keys or webhook signatures via statistical timing side-channels."
+            ),
+            "evidence": timing_match.group(0)[:80],
+            "fix": (
+                "// Node.js:\n"
+                "crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));\n\n"
+                "# Python:\n"
+                "hmac.compare_digest(sig.encode(), expected.encode())"
+            ),
+        })
+
+    # ── 32. OpenAI dangerouslyAllowBrowser: true (CWE-798) ───────────────────
+    browser_llm = re.search(r'dangerouslyAllowBrowser\s*:\s*true\b', code)
+    if browser_llm:
+        findings.append({
+            "id": "llm_dangerously_allow_browser",
+            "name": "LLM Client Initialized With `dangerouslyAllowBrowser: true` (CWE-798)",
+            "severity": "critical",
+            "category": "AI Client Key Exposure",
+            "technical": (
+                "`dangerouslyAllowBrowser: true` disables the SDK safety guard and ships your LLM API key "
+                "inside client-side JavaScript."
+            ),
+            "business": (
+                "Any visitor can copy your OpenAI/LLM key from browser DevTools and run unlimited requests billed to your account."
+            ),
+            "evidence": browser_llm.group(0),
+            "fix": (
+                "// Move LLM API calls to a server-side endpoint (/api/chat) and remove dangerouslyAllowBrowser:\n"
+                "const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });"
+            ),
+        })
+
+    # ── 33. LLM Improper Output Handling -> Code/DOM/Command Sink (CWE-94) ───
+    llm_output_expr = (
+        r'(?:\.choices\s*\[\s*0\s*\]\.message\.content|\bcompletion\.content|\bresponse\.text\s*\(\s*\)|'
+        r'\b(?:llm_?output|llm_?response|ai_?output|ai_?response|generated_?code)\b)'
+    )
+    llm_sink_direct = re.search(
+        rf'(?:\beval\s*\(|\bexec\s*\(|\bexecSync\s*\(|os\.system\s*\(|\binnerHTML\s*=|dangerouslySetInnerHTML\s*[:=]\s*\{{\s*__html\s*:)'
+        rf'[^\n;]*{llm_output_expr}',
+        code,
+        re.IGNORECASE,
+    )
+    if not llm_sink_direct:
+        llm_assign = re.search(
+            rf'(?:const|let|var)?\s*([A-Za-z_]\w*)\s*=\s*[^\n;]*{llm_output_expr}',
+            code,
+            re.IGNORECASE,
+        )
+        if llm_assign:
+            var_name = re.escape(llm_assign.group(1))
+            llm_sink_direct = re.search(
+                rf'(?:\beval\s*\(\s*{var_name}\b|\bexec\s*\(\s*{var_name}\b|\bexecSync\s*\([^)]*\b{var_name}\b|'
+                rf'os\.system\s*\([^)]*\b{var_name}\b|\.innerHTML\s*=\s*{var_name}\b|__html\s*:\s*{var_name}\b)',
+                code,
+            )
+    if llm_sink_direct:
+        findings.append({
+            "id": "llm_output_unsafe_sink",
+            "name": "OWASP LLM05: LLM Output Passed Directly Into Execution/DOM Sink (CWE-94)",
+            "severity": "critical",
+            "category": "AI Output Handling",
+            "technical": (
+                "Raw model output is passed directly into `eval()`, `exec()`, shell execution, or raw HTML rendering "
+                "without sandboxing or sanitization."
+            ),
+            "business": (
+                "Prompt injection in user input or retrieved context can coerce the LLM into outputting malicious code, "
+                "achieving Remote Code Execution or Stored XSS."
+            ),
+            "evidence": llm_sink_direct.group(0)[:100],
+            "fix": (
+                "// Never execute or inject raw LLM output into DOM/shell:\n"
+                "// Parse structured JSON with strict Zod/Pydantic schemas and render plain text or DOMPurify.sanitize()."
+            ),
+        })
+
+    # ── 34. OWASP LLM01: Direct Prompt Injection in System Prompt (CWE-77) ───
+    sys_prompt_inj = re.search(
+        r'(?:["\']role["\']|\brole)\s*:\s*["\']system["\'][^}]{0,260}'
+        r'(?:req\.body|req\.query|req\.params|request\.args|request\.json|request\.form|\$\{\s*(?:user|input|prompt|query)|f["\'][^"\']*\{)',
+        code,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if sys_prompt_inj:
+        findings.append({
+            "id": "llm_system_prompt_injection",
+            "name": "OWASP LLM01: User Input Interpolated Into System Prompt (CWE-77)",
+            "severity": "high",
+            "category": "Prompt Injection",
+            "technical": (
+                "Untrusted request data is concatenated or interpolated directly into the privileged `system` role message."
+            ),
+            "business": (
+                "Attackers can override system instructions, leak internal prompt rules/keys, or abuse connected tools."
+            ),
+            "evidence": sys_prompt_inj.group(0)[:100],
+            "fix": (
+                "// Keep system instructions static and pass untrusted input strictly inside the `user` message:\n"
+                "[{ role: 'system', content: STATIC_POLICY }, { role: 'user', content: userInput }]"
+            ),
+        })
+
+    # ── 35. JWT Signature Verification Disabled / `alg: none` (CWE-347) ──────
+    jwt_bypass = re.search(
+        r'(?:verify_signature["\']?\s*[:=]\s*False\b|algorithms\s*[:=]\s*\[\s*["\']none["\'])',
+        code,
+        re.IGNORECASE,
+    )
+    if jwt_bypass:
+        findings.append({
+            "id": "jwt_signature_disabled",
+            "name": "JWT Signature Verification Disabled or `alg: none` Allowed (CWE-347)",
+            "severity": "critical",
+            "category": "Broken Authentication",
+            "technical": (
+                "JWT verification is explicitly bypassed (`verify_signature=False` or `algorithms=['none']`)."
+            ),
+            "business": (
+                "Any attacker can forge unsigned JWTs claiming admin privileges or arbitrary user IDs."
+            ),
+            "evidence": jwt_bypass.group(0),
+            "fix": (
+                "# Enforce signature verification and explicit asymmetric/HMAC algorithm:\n"
+                "jwt.decode(token, PUBLIC_KEY, algorithms=['RS256'])"
+            ),
+        })
+
+    # ── 36. Insecure Session / Auth Cookie Flags (CWE-1004 / CWE-614) ────────
+    cookie_match = re.search(
+        r'(?:res\.cookie|set_cookie)\s*\(\s*["\'][^"\']*(?:token|jwt|session|sid|auth)[^"\']*["\'][^)]{0,220}\)',
+        code,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if cookie_match:
+        call_text = cookie_match.group(0)
+        explicitly_disabled = bool(re.search(r'(?:httpOnly|httponly|secure)\s*[:=]\s*(?:false|False)\b', call_text))
+        missing_httponly = not bool(re.search(r'(?:httpOnly|httponly)\s*[:=]\s*(?:true|True)\b', call_text))
+        if explicitly_disabled or missing_httponly:
+            findings.append({
+                "id": "insecure_cookie_flags",
+                "name": "Auth/Session Cookie Missing `HttpOnly` or `Secure` Flag (CWE-1004)",
+                "severity": "high" if explicitly_disabled else "medium",
+                "category": "Session Security",
+                "technical": (
+                    "Authentication/session cookie is configured with `httpOnly`/`secure` disabled or omitted."
+                ),
+                "business": (
+                    "Without `HttpOnly` and `Secure`, any XSS flaw or plaintext HTTP request can steal active user sessions."
+                ),
+                "evidence": call_text[:100],
+                "fix": (
+                    "res.cookie('session', token, { httpOnly: true, secure: true, sameSite: 'lax' });"
+                ),
+            })
+
+    # ── 37. Webhook Endpoint Without Signature Verification (CWE-345) ────────
+    is_webhook_route = bool(re.search(
+        r'(?:app|router)\.(?:post|all)\s*\(\s*["\'][^"\']*webhook[^"\']*["\']|'
+        r'\.route\s*\(\s*["\'][^"\']*webhook[^"\']*["\']',
+        code,
+        re.IGNORECASE,
+    ))
+    if is_webhook_route:
+        has_webhook_sig = bool(re.search(
+            r'(?:constructEvent|verifyWebhook|createHmac|hmac\.new|compare_digest|timingSafeEqual|'
+            r'svix|x-signature|stripe-signature|x-hub-signature|webhook-signature)',
+            code,
+            re.IGNORECASE,
+        ))
+        if not has_webhook_sig:
+            findings.append({
+                "id": "webhook_no_signature_check",
+                "name": "Webhook Endpoint Lacks Signature Verification (CWE-345)",
+                "severity": "high",
+                "category": "Broken Access Control",
+                "technical": (
+                    "Route handles `/webhook` events without verifying an HMAC or provider webhook signature header."
+                ),
+                "business": (
+                    "Attackers can POST forged `payment_succeeded` or account events directly to your webhook URL to unlock paid tiers for free."
+                ),
+                "evidence": "Webhook POST route with no HMAC/signature verification detected",
+                "fix": (
+                    "// Verify provider signature against raw request body before processing events:\n"
+                    "const event = stripe.webhooks.constructEvent(rawBody, sig, process.env.STRIPE_WEBHOOK_SECRET);"
+                ),
+            })
+
+    # ── 38. GraphQL Introspection Enabled (CWE-200) ──────────────────────────
+    gql_introspect = re.search(r'(?:introspection\s*:\s*true\b|graphiql\s*=\s*True\b)', code)
+    if gql_introspect:
+        line_ctx = code[max(0, gql_introspect.start() - 60):min(len(code), gql_introspect.end() + 60)]
+        if "NODE_ENV" not in line_ctx and "DEBUG" not in line_ctx:
+            findings.append({
+                "id": "graphql_introspection_enabled",
+                "name": "GraphQL Introspection / GraphiQL Unconditionally Enabled (CWE-200)",
+                "severity": "medium",
+                "category": "Information Disclosure",
+                "technical": "GraphQL server unconditionally enables schema introspection or GraphiQL.",
+                "business": "Attackers can map every query, mutation, and internal field in your API schema with a single introspection query.",
+                "evidence": gql_introspect.group(0),
+                "fix": "Disable introspection in production: `introspection: process.env.NODE_ENV !== 'production'`.",
+            })
+
     # ── Final: Only emit "looks ok" when nothing at all was found ────────────
     if not findings:
         findings.append({

@@ -174,12 +174,14 @@ def analyze_rls_policies(sql_code: str) -> List[Dict[str, Any]]:
         })
 
     # ── 6. Privilege escalation risk — sensitive columns ─────────────────────
+    sql_no_comments = re.sub(r"/\*.*?\*/", " ", sql_code, flags=re.DOTALL)
+    sql_no_comments = re.sub(r"--[^\n]*", "", sql_no_comments)
     sensitive_col_pattern = re.compile(
         r'\b(is_premium|is_admin|role|subscription_status|plan|subscription_tier'
         r'|is_superuser|admin|stripe_status|credits|quota)\b',
         re.IGNORECASE
     )
-    priv_matches = sensitive_col_pattern.findall(sql_code)
+    priv_matches = sensitive_col_pattern.findall(sql_no_comments)
     if priv_matches:
         unique_cols = list(set(priv_matches))
         findings.append({
