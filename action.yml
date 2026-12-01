@@ -1,5 +1,5 @@
 name: 'VibeSecurity AI Code Security Validator'
-description: 'Automated CI/CD security validation for AI-generated code, scanning 30+ CWE Top 25 and OWASP vulnerabilities.'
+description: 'Automated CI/CD security validation: SAST, Opengrep taint analysis, secrets, Supabase/Firebase rules, CI/Docker/config hardening, and OSV + CISA KEV dependencies.'
 author: 'Aryan544-byte'
 branding:
   icon: 'shield'
@@ -11,13 +11,41 @@ inputs:
     required: false
     default: '.'
   fail-on:
-    description: 'Minimum severity level that fails the CI build (critical, high, medium, low)'
+    description: 'Minimum severity level that fails the CI build (critical, high, medium, low, none)'
     required: false
     default: 'high'
+  scan-mode:
+    description: 'Scan full repository (full) or only git-changed files (changed)'
+    required: false
+    default: 'full'
   output:
     description: 'Path to export JSON scan results'
     required: false
     default: 'vibeguard-report.json'
+  sarif:
+    description: 'Path to export SARIF 2.1.0 scan results'
+    required: false
+    default: 'vibeguard.sarif'
+  exclude:
+    description: 'Comma-separated folders, filenames, or relative paths to ignore'
+    required: false
+    default: ''
+  check-dependencies:
+    description: 'Query OSV.dev and CISA KEV for vulnerable dependencies (true/false)'
+    required: false
+    default: 'true'
+  install-opengrep:
+    description: 'Download and cache Opengrep v2.0.0 for intrafile AST/taint analysis (true/false)'
+    required: false
+    default: 'true'
+
+outputs:
+  report-file:
+    description: 'Path to the generated JSON security report'
+    value: ${{ steps.scan.outputs.report_file }}
+  sarif-file:
+    description: 'Path to the generated SARIF 2.1.0 security report'
+    value: ${{ steps.scan.outputs.sarif_file }}
 
 runs:
   using: 'composite'
@@ -27,9 +55,66 @@ runs:
       with:
         python-version: '3.11'
 
-    - name: Run VibeSecurity AI Code Scanner
+    - name: Cache Opengrep Engine
+      if: inputs.install-opengrep == 'true'
+      id: opengrep-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/vibesecurity-opengrep
+        key: vibesecurity-opengrep-v2.0.0-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Install Opengrep Engine
+      if: inputs.install-opengrep == 'true' && steps.opengrep-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        python ${{ github.action_path }}/backend/cli.py "${{ inputs.path }}" \
-          --fail-on "${{ inputs.fail-on }}" \
-          --output "${{ inputs.output }}"
+        mkdir -p "${{ runner.temp }}/vibesecurity-opengrep"
+        OS="$(uname -s)"
+        ARCH="$(uname -m)"
+        ASSET=""
+        case "${OS}:${ARCH}" in
+          Linux:x86_64) ASSET="opengrep_linux_x86" ;;
+          Linux:aarch64|Linux:arm64) ASSET="opengrep_linux_aarch64" ;;
+          Darwin:arm64) ASSET="opengrep_osx_arm64" ;;
+          Darwin:x86_64) ASSET="opengrep_osx_x86" ;;
+        esac
+        if [ -n "$ASSET" ]; then
+          URL="https://github.com/opengrep/opengrep/releases/download/v2.0.0/${ASSET}"
+          if curl -fsSL --retry 2 --max-time 60 "$URL" -o "${{ runner.temp }}/vibesecurity-opengrep/opengrep"; then
+            chmod +x "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
+          else
+            echo "::warning::Could not download Opengrep (${URL}); continuing with built-in rules."
+            rm -f "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
+          fi
+        fi
+
+    - name: Run VibeSecurity Scanner
+      id: scan
+      shell: bash
+      env:
+        VS_PATH: ${{ inputs.path }}
+        VS_FAIL_ON: ${{ inputs.fail-on }}
+        VS_SCAN_MODE: ${{ inputs.scan-mode }}
+        VS_OUTPUT: ${{ inputs.output }}
+        VS_SARIF: ${{ inputs.sarif }}
+        VS_EXCLUDE: ${{ inputs.exclude }}
+        VS_CHECK_DEPS: ${{ inputs.check-dependencies }}
+      run: |
+        ARGS=("$VS_PATH" "--fail-on" "$VS_FAIL_ON" "--scan-mode" "$VS_SCAN_MODE")
+        if [ -n "$VS_OUTPUT" ]; then
+          ARGS+=("--output" "$VS_OUTPUT")
+        fi
+        if [ -n "$VS_SARIF" ]; then
+          ARGS+=("--sarif" "$VS_SARIF")
+        fi
+        if [ -n "$VS_EXCLUDE" ]; then
+          ARGS+=("--exclude" "$VS_EXCLUDE")
+        fi
+        if [ "$VS_CHECK_DEPS" = "false" ]; then
+          ARGS+=("--no-deps")
+        fi
+        if [ -x "${{ runner.temp }}/vibesecurity-opengrep/opengrep" ]; then
+          export OPENGREP_PATH="${{ runner.temp }}/vibesecurity-opengrep/opengrep"
+        fi
+        echo "report_file=$VS_OUTPUT" >> "$GITHUB_OUTPUT"
+        echo "sarif_file=$VS_SARIF" >> "$GITHUB_OUTPUT"
+        python "${{ github.action_path }}/backend/cli.py" "${ARGS[@]}"

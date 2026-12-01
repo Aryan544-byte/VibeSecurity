@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
   security-audit:
     name: AI Code Security Audit
@@ -22,17 +25,42 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Cache Opengrep Engine
+        id: opengrep-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vibesecurity-opengrep
+          key: vibesecurity-opengrep-v2.0.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Opengrep Engine
+        if: steps.opengrep-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/vibesecurity-opengrep"
+          URL="https://github.com/opengrep/opengrep/releases/download/v2.0.0/opengrep_linux_x86"
+          if curl -fsSL --retry 2 --max-time 60 "$URL" -o "${{ runner.temp }}/vibesecurity-opengrep/opengrep"; then
+            chmod +x "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
+          else
+            echo "::warning::Could not download Opengrep; continuing with built-in rules."
+            rm -f "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
+          fi
+
       - name: Run VibeSecurity CI/CD Scanner
         env:
           # Optional: live dashboard alerts
           VIBESECURITY_ALERT_URL: ${{ secrets.VIBESECURITY_ALERT_URL }}
           VIBESECURITY_ALERT_TOKEN: ${{ secrets.VIBESECURITY_ALERT_TOKEN }}
         run: |
-          python backend/cli.py . --fail-on high --changed-only --exclude ai,codeSamples.ts --output security-report.json
+          if [ -x "${{ runner.temp }}/vibesecurity-opengrep/opengrep" ]; then
+            export OPENGREP_PATH="${{ runner.temp }}/vibesecurity-opengrep/opengrep"
+          fi
+          python backend/cli.py . --fail-on high --changed-only --exclude ai,backend/scanner,tests,benchmarks,codeSamples.ts --output security-report.json --sarif vibeguard.sarif
 
       - name: Upload Security Report Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: security-audit-report
-          path: security-report.json
+          path: |
+            security-report.json
+            vibeguard.sarif

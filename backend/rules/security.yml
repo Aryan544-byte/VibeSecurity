@@ -368,3 +368,51 @@ rules:
     pattern-either:
       - pattern: requests.$F(..., verify=False, ...)
       - pattern: httpx.$F(..., verify=False, ...)
+
+  # ------------------------------------------------------------ LLM Output Handling (OWASP LLM05)
+  - id: js-llm-output-to-sink
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: LLM completion output flows directly into code execution, HTML, or SQL without validation.
+    metadata: {title: LLM improper output handling, cwe: CWE-94, severity: critical}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $RESP.choices[0].message.content
+          - pattern: $RESP.content[0].text
+          - pattern: $RESP.output_text
+    pattern-sanitizers:
+      - pattern: JSON.parse(...)
+      - pattern: DOMPurify.sanitize(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: new Function(..., $X)
+              - pattern: $EL.innerHTML = $X
+              - pattern: exec($X, ...)
+              - pattern: execSync($X, ...)
+              - pattern: $DB.query($X, ...)
+          - focus-metavariable: $X
+
+  - id: py-llm-output-to-sink
+    languages: [python]
+    severity: ERROR
+    message: LLM completion output flows directly into eval, exec, shell, or SQL without validation.
+    metadata: {title: LLM improper output handling, cwe: CWE-94, severity: critical}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $RESP.choices[0].message.content
+          - pattern: $RESP.content[0].text
+          - pattern: $RESP.output_text
+    pattern-sanitizers:
+      - pattern: json.loads(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X, ...)
+              - pattern: exec($X, ...)
+              - pattern: os.system($X)
+              - pattern: $DB.execute($X, ...)
+          - focus-metavariable: $X
