@@ -47,12 +47,14 @@ from scanner.ci_config_scanner import (  # noqa: E402
     scan_unicode_backdoor,
 )
 from scanner.code_analyzer import analyze_api_route  # noqa: E402
+from scanner.modern_threats import scan_lockfile_registries  # noqa: E402
 from scanner.dependencies import (  # noqa: E402
     MANIFESTS,
     check_packages_sync,
     check_slopsquatting_sync,
     choose_manifests,
     extract_direct_packages,
+    offline_exploited_findings,
     parse_manifest,
 )
 from scanner.env_analyzer import analyze_env_names  # noqa: E402
@@ -86,7 +88,7 @@ LOCKFILE_NAMES = {
 }
 IGNORE_DIRS = {
     "node_modules", ".git", ".next", "dist", "build", "venv", ".venv",
-    "__pycache__", ".turbo", "coverage", ".idea", ".vscode", "vendor",
+    "__pycache__", ".turbo", "coverage", ".idea", "vendor",
     "out", ".pytest_cache", "catboost_info", "tools",
 }
 SELF_REPO_ENGINE_DIRS = {"ai", "tests", "benchmarks"}
@@ -289,7 +291,25 @@ def scan_file(file_path: Path) -> List[Dict[str, Any]]:
         raw_findings.extend(scan_unicode_backdoor(rel, content))
 
     raw_findings.extend(scan_ci_and_config_file(rel, content))
+    accepted = _accepted_rule_ids(content)
+    if accepted:
+        raw_findings = [f for f in raw_findings if f.get("id") not in accepted]
     return [_normalize_finding(f, rel) for f in raw_findings]
+
+
+_ACCEPT_MARK = re.compile(r"vibesecurity-ignore(?::[ \t]*([\w\-, \t]+))?")
+
+
+def _accepted_rule_ids(content: str) -> Set[str]:
+    """Rule ids a reviewer has marked as accepted for this file with `vibesecurity-ignore: rule_id`.
+
+    A bare marker with no rule id is ignored on purpose: blanket silencing hides real findings.
+    """
+    ids: Set[str] = set()
+    for m in _ACCEPT_MARK.finditer(content):
+        if m.group(1):
+            ids.update(t.strip() for t in m.group(1).split(",") if t.strip())
+    return ids
 
 
 def _collect_repo_files(
@@ -350,16 +370,20 @@ def _run_dependencies_scan(
     manifests = choose_manifests(list(by_rel.keys()))
 
     package_map: Dict[Tuple[str, str, str], str] = {}
+    lock_findings: List[Dict[str, Any]] = []
     unresolved = 0
     for rel in manifests:
         p = by_rel[rel]
         try:
             if p.stat().st_size > MAX_MANIFEST_BYTES:
                 continue
-            found, loose = parse_manifest(rel, p.read_text(encoding="utf-8", errors="ignore"))
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            found, loose = parse_manifest(rel, text)
             unresolved += loose
             for pkg in found:
                 package_map.setdefault(pkg, rel)
+            if rel.rsplit("/", 1)[-1] == "package-lock.json":
+                lock_findings.extend(_normalize_finding(f, rel) for f in scan_lockfile_registries(rel, text))
         except (OSError, ValueError, TypeError, AttributeError):
             continue
 
@@ -375,13 +399,18 @@ def _run_dependencies_scan(
                 continue
 
     meta["dependencies_unchecked"] = unresolved
-    findings: List[Dict[str, Any]] = []
+    findings: List[Dict[str, Any]] = list(lock_findings)
 
     if package_map:
         dep_res = check_packages_sync(list(package_map.keys()))
         meta["dependencies_checked"] = dep_res.get("checked", 0)
         if dep_res["status"] == "failed":
             meta["dependency_check"] = "failed"
+            # OSV could not be reached: still block the actively exploited flaws that can be recognised offline
+            for raw in offline_exploited_findings(list(package_map.keys())):
+                parts = str(raw["id"]).split(":")
+                pkg_name, pkg_ver = parts[2].rsplit("@", 1)
+                findings.append(_normalize_finding(raw, package_map.get(("npm", pkg_name, pkg_ver), manifests[0])))
         elif unresolved or dep_res.get("skipped"):
             meta["dependency_check"] = "partial"
         else:

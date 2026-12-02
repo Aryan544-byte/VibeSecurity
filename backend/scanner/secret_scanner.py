@@ -177,7 +177,7 @@ SECRET_PATTERNS = [
     {
         "id": "database_connection_string",
         "name": "Database Connection String With Credentials",
-        "pattern": r'(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|redis)://[^/\s:@"\'`<>]{1,64}:[^/\s@"\'`<>]{4,128}@[^\s"\'`<>]+',
+        "pattern": r'(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|redis)://[^/\s:@"\'`<>\[\]{}$]{1,64}:[^/\s@"\'`<>\[\]{}$]{4,128}@[^\s"\'`<>]+',
         "severity": "critical",
         "category": "Exposed Credential",
         "technical": "Database URI containing an embedded username and password was found in source or bundle.",
@@ -249,6 +249,53 @@ SECRET_PATTERNS = [
 ]
 
 
+# Provider token formats. Each starts with a fixed prefix and has an exact length, so a match is
+# almost never anything but a real token. (name, regex, severity, what the key can do)
+_TOKEN_FORMATS = [
+    ("GitHub Fine-Grained Token", r'github_pat_\w{82}', "critical", "read and change your repositories, secrets and workflows"),
+    ("GitHub App or Refresh Token", r'gh[usr]_[0-9a-zA-Z]{36}', "critical", "act as a GitHub app or user"),
+    ("GitLab Token", r'(?:glpat|gldt|glrt)-[0-9a-zA-Z_\-]{20}', "critical", "read and change your GitLab projects"),
+    ("Slack Token", r'xox[baprs]-[0-9]{10,13}-[0-9]{10,13}[a-zA-Z0-9-]*', "critical", "read your Slack messages and post as your workspace"),
+    ("PyPI Upload Token", r'pypi-AgEIcHlwaS5vcmc[\w-]{50,1000}', "critical", "publish new versions of your Python packages (supply-chain attack)"),
+    ("npm Access Token", r'(?i:npm_[a-z0-9]{36})', "critical", "publish new versions of your npm packages (supply-chain attack)"),
+    ("Anthropic Admin Key", r'sk-ant-admin01-[a-zA-Z0-9_\-]{93}AA', "critical", "manage your Anthropic organization and spend"),
+    ("Perplexity API Key", r'pplx-[a-zA-Z0-9]{48}', "high", "spend your Perplexity credit"),
+    ("OpenRouter API Key", r'sk-or-v1-[a-f0-9]{64}', "high", "spend your OpenRouter credit"),
+    ("Hugging Face Organization Token", r'api_org_[a-zA-Z]{34}', "high", "read and change your Hugging Face models"),
+    ("Databricks Token", r'dapi[a-f0-9]{32}(?:-\d)?', "critical", "run queries and jobs in your Databricks workspace"),
+    ("DigitalOcean Token", r'do[po]_v1_[a-f0-9]{64}', "critical", "create and delete your DigitalOcean servers"),
+    ("Shopify Token", r'shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}', "critical", "read and change your shop's orders and customers"),
+    ("Notion Token", r'ntn_[0-9]{11}[A-Za-z0-9]{32}[A-Za-z0-9]{3}', "high", "read your Notion pages"),
+    ("Linear API Key", r'lin_api_[a-zA-Z0-9]{40}', "high", "read and change your Linear workspace"),
+    ("Postman API Key", r'PMAK-[a-f0-9]{24}-[a-f0-9]{34}', "high", "read your API collections and environments"),
+    ("Pulumi Access Token", r'pul-[a-f0-9]{40}', "high", "change your cloud infrastructure"),
+    ("Doppler Token", r'dp\.pt\.[a-zA-Z0-9]{43}', "high", "read the secrets stored in Doppler"),
+    ("PlanetScale Token", r'pscale_(?:tkn|oauth|pw)_[\w=.\-]{32,64}', "high", "connect to your database"),
+    ("Heroku API Key", r'HRKU-AA[0-9a-zA-Z_-]{58}', "high", "manage your Heroku apps"),
+    ("Sentry User Token", r'sntryu_[a-f0-9]{64}', "high", "read your Sentry projects"),
+    ("HashiCorp Vault Token", r'hvs\.[\w-]{90,120}', "critical", "read the secrets stored in Vault"),
+    ("AWS Temporary Access Key", r'(?<![A-Z0-9])ASIA[0-9A-Z]{16}(?![A-Z0-9])', "high", "use your AWS account until it expires"),
+]
+SECRET_PATTERNS += [
+    {
+        "id": "token_" + re.sub(r"\W+", "_", name.lower()).strip("_"),
+        "name": f"{name} in Code",
+        "pattern": r"(?<![A-Za-z0-9_-])(?:" + rx + r")(?![A-Za-z0-9_-])",
+        "severity": sev,
+        "category": "Exposed Credential",
+        "technical": f"A {name.lower()} was found in source or a bundle.",
+        "business": f"Anyone who can read this file can {power}. Revoke the token and issue a new one.",
+    }
+    for name, rx, sev, power in _TOKEN_FORMATS
+]
+
+
+_PLACEHOLDER_PASSWORDS = {
+    "pass", "password", "passwd", "pwd", "secret", "changeme", "change_me", "example", "yourpassword",
+    "your_password", "yourpass", "mypassword", "my_password", "dbpassword", "db_password", "pass1234",
+}
+
+
 def scan_for_secrets(content: str, source_file: str = "bundle") -> List[Dict[str, Any]]:
     import base64
     import json
@@ -283,6 +330,16 @@ def scan_for_secrets(content: str, source_file: str = "bundle") -> List[Dict[str
                     except Exception:
                         continue
 
+                if pattern_def["id"] == "database_connection_string":
+                    userinfo, _, host = matched_text.split("://", 1)[1].partition("@")
+                    password = userinfo.split(":", 1)[1].lower()
+                    local_host = re.match(r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[\w.-]*example\.(?:com|org|net))\b", host.lower())
+                    if re.fullmatch(r"[x*•.\-_]+", password) or (password in _PLACEHOLDER_PASSWORDS and local_host):
+                        continue  # documentation example such as user:pass@localhost
+
+                if pattern_def["id"] != "database_connection_string" and _looks_fake(matched_text):
+                    continue  # documentation or test value such as AKIAIOSFODNN7EXAMPLE or xxxxxxxx
+
                 # Deduplicate — same pattern + same first 8 chars
                 dedup_key = f"{pattern_def['id']}:{matched_text[:8]}"
                 if dedup_key in seen:
@@ -305,4 +362,54 @@ def scan_for_secrets(content: str, source_file: str = "bundle") -> List[Dict[str
         except re.error:
             continue
 
+    findings.extend(_generic_secrets(content, source_file, {f["location"] + f["evidence"] for f in findings}))
     return findings
+
+def _looks_fake(value: str) -> bool:
+    lowered = value.lower()
+    return bool(re.search(r"(.)\1{9,}", value)) or "example" in lowered or "xxxxx" in lowered or "your_" in lowered or "your-" in lowered
+
+
+def _entropy(value: str) -> float:
+    import math
+    return -sum((value.count(c) / len(value)) * math.log2(value.count(c) / len(value)) for c in set(value))
+
+
+_SECRET_NAME = (r"(?:secret|passw(?:or)?d|passwd|pwd|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|"
+                r"private[_-]?key|client[_-]?secret|secret[_-]?key|bearer)")
+_GENERIC_ASSIGNMENT = re.compile(r"""(?ix)
+    (?P<name>[\w.\-]*""" + _SECRET_NAME + r"""[\w.\-]*)["']?\s*[:=]\s*["'](?P<value>[^"'\s]{20,128})["']""")
+_NOT_A_SECRET_VALUE = re.compile(
+    r"^(?:https?://|/|\./|\.\./|process\.env|os\.environ|import\b)|[({}$<>]|change[_-]?me|replace|placeholder|"
+    r"dummy|sample|your[_-]|fake|redacted|password|test|todo|secret|example", re.IGNORECASE)
+_NOT_SECRET_FILES = re.compile(r"(?:^|[\\/])(?:tests?|__tests__|spec|mocks?|fixtures?|docs?|examples?|samples?)[\\/]|"
+                               r"(?:\.test\.|\.spec\.|_test\.|test_|\.md$|\.lock$|-lock\.|\.example|\.sample|\.template)", re.IGNORECASE)
+
+
+def _generic_secrets(content: str, source_file: str, already: set) -> List[Dict[str, Any]]:
+    """
+    A value assigned to a secret-sounding name that looks random. GitHub's own detection of these is opt-in
+    and ignores low-entropy values; this is stricter about what counts, so it can run on every push.
+    """
+    if _NOT_SECRET_FILES.search(source_file.replace("\\", "/")):
+        return []
+    for m in _GENERIC_ASSIGNMENT.finditer(content):
+        value = m.group("value")
+        if _NOT_A_SECRET_VALUE.search(value) or _looks_fake(value):
+            continue
+        if not (re.search(r"\d", value) and re.search(r"[A-Za-z]", value)) or _entropy(value) < 3.6:
+            continue
+        evidence = value[:4] + "*" * 12
+        if source_file + evidence in already:
+            continue
+        return [{
+            "pattern_id": "generic_hardcoded_secret",
+            "name": f"Hardcoded Secret Assigned to '{m.group('name')[:40]}'",
+            "severity": "high",
+            "category": "Exposed Credential",
+            "technical": "A long, random-looking value is written directly in the file next to a name that says it is a secret.",
+            "business": "Anyone who can read the repository can use it. Move it to an environment variable and rotate it.",
+            "evidence": evidence,
+            "location": source_file,
+        }]
+    return []

@@ -60,6 +60,12 @@ rules:
       - pattern: $CP.execSync("..." + $X, ...)
       - pattern: $CP.exec(`...${$X}...`, ...)
       - pattern: $CP.execSync(`...${$X}...`, ...)
+      - pattern: exec("..." + $X + "...", ...)
+      - pattern: execSync("..." + $X + "...", ...)
+      - pattern: $CP.exec("..." + $X + "...", ...)
+      - pattern: $CP.execSync("..." + $X + "...", ...)
+      - pattern: exec("..." + $X + $Y, ...)
+      - pattern: execSync("..." + $X + $Y, ...)
 
   - id: js-code-injection
     languages: [javascript, typescript]
@@ -249,6 +255,8 @@ rules:
       - pattern: os.system("..." % $X)
       - pattern: os.popen("..." + $X, ...)
       - pattern: os.popen(f"...{$X}...", ...)
+      - pattern: os.system("..." + $X + "...")
+      - pattern: os.popen("..." + $X + "...", ...)
       - patterns:
           - pattern: subprocess.$F($CMD, ..., shell=True, ...)
           - pattern-not: subprocess.$F("...", ..., shell=True, ...)

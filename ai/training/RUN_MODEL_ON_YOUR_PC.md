@@ -46,7 +46,7 @@ Copy the random text it prints. That is your `MODEL_SERVICE_TOKEN`.
 **Window A** — start the model:
 
 ```powershell
-$env:MODEL_SERVICE_TOKEN = "paste-the-password-from-step-2"
+$env:MODEL_SERVICE_TOKEN = ""
 D:\Scanner\VibeSecurity\ai\training\model_service.bat
 ```
 

@@ -240,7 +240,7 @@ export default function Dashboard() {
     threat?: string;
   }
   const [pushNotification, setPushNotification] = useState<PushNotification | null>(null);
-  const pushNotificationTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pushNotificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const triggerPushAlert = (notif: PushNotification) => {
     if (pushNotificationTimerRef.current) {

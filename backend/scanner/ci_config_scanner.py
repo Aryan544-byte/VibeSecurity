@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from scanner.modern_threats import scan_modern_config
+
 
 _UNTRUSTED_GHA_EXPR = re.compile(
     r"\$\{\{\s*("
@@ -960,5 +962,6 @@ def scan_ci_and_config_file(rel_path: str, content: str) -> List[Dict[str, Any]]
     if is_mcp_config_file(rel_path):
         findings.extend(scan_mcp_config(rel_path, content))
 
+    findings.extend(scan_modern_config(rel_path, content))
     findings.extend(scan_sensitive_file(rel_path, content))
     return findings

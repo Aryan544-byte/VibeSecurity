@@ -46,7 +46,7 @@ export function GlobalPushAlert() {
   const location = useLocation();
 
   useEffect(() => {
-    let dismissTimer: NodeJS.Timeout | null = null;
+    let dismissTimer: ReturnType<typeof setTimeout> | null = null;
 
     const unsubscribe = subscribeToIncidents((item) => {
 

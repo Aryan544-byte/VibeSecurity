@@ -347,7 +347,24 @@ def _finding(package: Package, members: List[str], advisories: Dict[str, dict], 
     fixes = [f for f in (_fixed_version(d, ecosystem, name, version) for d in details) if f]
     fixed = max(fixes, key=_numbers) if fixes else None
     in_kev = bool(exploited and set(cves) & exploited)
+    # OpenSSF "MAL-" records (and GitHub malware advisories) mean the package is confirmed malicious. They
+    # carry no severity rating, so without this a worm-infected version was shown as a Medium and never blocked.
+    malicious = any(str(m).startswith("MAL-") for m in names) or bool(re.match(r"(?:malware|malicious code) in\b", summary, re.IGNORECASE))
     label = cves[0] if cves else members[0]
+    if malicious:
+        return {
+            "id": f"dep:{ecosystem}:{name}@{version}:{label}",
+            "title": f"[Malicious package] {name} {version}: {summary}",
+            "severity": "critical",
+            "category": "Malicious Dependency",
+            "technical_detail": f"{', '.join(sorted(names))} reports that {ecosystem} package {name} {version} contains malware.",
+            "business_impact": ("This version steals credentials and tokens from any machine or CI job that installs it. "
+                                "Treat every secret those machines could read as compromised."),
+            "evidence": f"{name}=={version}  https://osv.dev/vulnerability/{members[0]}",
+            "fix_available": True,
+            "fix_code": f"Remove {name} {version}, install a clean version, and rotate every credential on machines that installed it.",
+            "actively_exploited": True,
+        }
     return {
         "id": f"dep:{ecosystem}:{name}@{version}:{label}",
         "title": f"{'[Actively exploited] ' if in_kev else ''}{name} {version}: {summary}",
@@ -539,3 +556,51 @@ def check_slopsquatting_sync(direct_packages: List[Tuple[str, str]], timeout: fl
         return await check_slopsquatting(_UrllibClient(timeout=timeout), direct_packages)
 
     return asyncio.run(_run())
+
+
+# Flaws attackers are using right now in very common packages. Checked from the lockfile alone, so a
+# scan still blocks them when OSV cannot be reached.
+_REACT_SERVER_PACKAGES = ("react-server-dom-webpack", "react-server-dom-parcel", "react-server-dom-turbopack")
+_REACT2SHELL_AFFECTED = {"19.0.0", "19.1.0", "19.1.1", "19.2.0"}
+_NEXT_FIXED = ((12, 3, 5), (13, 5, 9), (14, 2, 25), (15, 2, 3))
+
+
+def _next_middleware_bypass(version: str) -> bool:
+    """Next.js before 12.3.5, 13.5.9, 14.2.25 and 15.2.3 (CVE-2025-29927, x-middleware-subrequest header)."""
+    nums = _numbers(version)[:3]
+    if len(nums) < 3 or "-" in version.split("+")[0]:
+        return False
+    major = nums[0]
+    for fixed in _NEXT_FIXED:
+        if fixed[0] == major:
+            return nums < fixed
+    return major < 12
+
+
+def offline_exploited_findings(packages: List[Package]) -> List[Dict[str, Any]]:
+    out = []
+    for ecosystem, name, version in packages:
+        if ecosystem != "npm":
+            continue
+        cve = fixed = ""
+        if name in _REACT_SERVER_PACKAGES and version in _REACT2SHELL_AFFECTED:
+            cve, fixed = "CVE-2025-55182", "19.0.1, 19.1.2 or 19.2.1"
+            summary = "React2Shell: unauthenticated remote code execution in React Server Components"
+        elif name == "next" and _next_middleware_bypass(version):
+            cve, fixed = "CVE-2025-29927", "12.3.5, 13.5.9, 14.2.25 or 15.2.3 (or later in your major version)"
+            summary = "Next.js middleware authorization bypass with the x-middleware-subrequest header"
+        else:
+            continue
+        out.append({
+            "id": f"dep:{ecosystem}:{name}@{version}:{cve}",
+            "title": f"[Actively exploited] {name} {version}: {summary}",
+            "severity": "critical",
+            "category": "Vulnerable Dependency",
+            "technical_detail": f"{cve} affects npm package {name} {version}. Found without a network lookup.",
+            "business_impact": "Attackers are known to be using this flaw now (CISA KEV list).",
+            "evidence": f"{name}=={version}  https://nvd.nist.gov/vuln/detail/{cve}",
+            "fix_available": True,
+            "fix_code": f"Upgrade {name} to {fixed}.",
+            "actively_exploited": True,
+        })
+    return out
