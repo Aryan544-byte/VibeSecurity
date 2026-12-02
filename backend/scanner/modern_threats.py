@@ -107,6 +107,43 @@ _BRANCH_REFS = {"main", "master", "latest", "dev", "develop", "trunk", "head"}
 _FIRST_PARTY = ("actions/", "github/")
 
 
+_OUR_ACTION = re.compile(r"uses\s*:\s*['\"]?aryan544-byte/vibesecurity@", re.IGNORECASE)
+_CLI_CALL = re.compile(r"(?:backend[\\/])?cli\.py\b|\bvibesecurity\b", re.IGNORECASE)
+
+
+def _weakened_scan_step(lines: List[str]) -> Optional[Tuple[int, str]]:
+    """(line number, reason) for the first step that runs the VibeSecurity scan and cannot fail the build."""
+    def indent(s: str) -> int:
+        return len(s) - len(s.lstrip())
+
+    for i, ln in enumerate(lines):
+        if ln.lstrip().startswith("#"):
+            continue
+        is_action = bool(_OUR_ACTION.search(ln))
+        if not is_action and not (re.search(r"python\S*\s+\S*cli\.py\b", ln) and _CLI_CALL.search(ln)):
+            continue
+        start = i
+        while start > 0 and not (lines[start].lstrip().startswith("- ") and indent(lines[start]) <= indent(ln)):
+            start -= 1
+        end = i + 1
+        while end < len(lines) and not (lines[end].lstrip().startswith("- ") and indent(lines[end]) <= indent(lines[start])):
+            end += 1
+        block = "\n".join(l for l in lines[start:end] if not l.lstrip().startswith("#"))
+        if is_action:
+            if re.search(r"^\s*(?:-\s*)?continue-on-error\s*:\s*['\"]?true", block, re.MULTILINE | re.IGNORECASE):
+                return i + 1, "continue-on-error: true"
+            if re.search(r"^\s*fail-on\s*:\s*['\"]?none\b", block, re.MULTILINE | re.IGNORECASE):
+                return i + 1, "fail-on: none"
+            if re.search(r"^\s*(?:-\s*)?if\s*:\s*(?:\$\{\{\s*)?['\"]?false['\"]?(?:\s*\}\})?\s*$", block, re.MULTILINE | re.IGNORECASE):
+                return i + 1, "if: false"
+        else:
+            if re.search(r"--fail-on[ =]+['\"]?none\b|\|\|\s*(?:true|exit\s+0)\b", block):
+                return i + 1, "scan command with --fail-on none or || true"
+            if re.search(r"^\s*(?:-\s*)?continue-on-error\s*:\s*['\"]?true", block, re.MULTILINE | re.IGNORECASE):
+                return i + 1, "continue-on-error: true"
+    return None
+
+
 def scan_workflow_threats(rel_path: str, content: str) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     lines = content.splitlines()
@@ -244,6 +281,17 @@ def scan_workflow_threats(rel_path: str, content: str) -> List[Dict[str, Any]]:
                 "A moved tag runs the attacker's code with your repository secrets.", ln.strip(),
                 "Pin to a reviewed full commit SHA, or replace the action."))
             break
+
+    # 7c2. A step that runs this scanner but is set up so it can never fail the build
+    weakened = _weakened_scan_step(lines)
+    if weakened:
+        line_no, why = weakened
+        findings.append(_file_finding(
+            "gha_scan_weakened", "Security Scan Step Cannot Fail the Build", "high", "CI/CD Security", "CWE-693",
+            rel_path, line_no,
+            f"The VibeSecurity scan step is configured so its result is ignored ({why}). The scan still runs, but a vulnerable change passes anyway.",
+            "This is how a pull request quietly switches off the check that was meant to stop it. Review who changed this file and why.",
+            why, "Remove the setting so the step fails on High and Critical findings, and require this check on your protected branch."))
 
     # 7d. Untrusted event text inside github-script (the older rule only looked at `run:`)
     expr = re.compile(r"\$\{\{\s*(?:github\.event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|workflow_run)"

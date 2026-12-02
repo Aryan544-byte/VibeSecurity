@@ -221,13 +221,58 @@ name: VibeSecurity Code Guard
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   security-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Aryan544-byte/VibeSecurity@main
+        with:
+          persist-credentials: false
+      # Pin to a full commit SHA (see "Pin the action" below), not @main
+      - uses: Aryan544-byte/VibeSecurity@<full-commit-sha>   # v1.0
         with:
           fail-on: 'high'
 ```
-Any PR containing insecure AI code will be blocked with a red ❌ failure on GitHub!
+The job turns red when the scan finds High or Critical issues. **On its own that does not protect anything**:
+a workflow on `push` runs after GitHub has already received the code, and anyone who can change the
+`.yml` in a pull request can switch the scan off. Do the setup below so a vulnerable change cannot reach your main branch.
+
+#### Pin the action
+`uses: Aryan544-byte/VibeSecurity@main` means "run whatever is on the `main` branch of that repository today".
+If that repository ever changes (a mistake, or a stolen account), every project using `@main` runs the new code
+with its own secrets, on its next push. A full commit SHA names one exact, unchangeable version instead.
+
+1. Open the VibeSecurity repository, then **Commits**, and copy the 40-character code of the version you reviewed
+   (or click the copy icon next to a release).
+2. Write it after the `@`, with the version in a comment so people can read it:
+   `uses: Aryan544-byte/VibeSecurity@0123456789abcdef0123456789abcdef01234567   # v1.0`
+3. To update, repeat with a newer commit after you have looked at what changed. Dependabot can propose these updates.
+
+A tag such as `@v1` is easier to read but the owner can move it, so use the SHA.
+
+#### Make it enforceable (so nothing vulnerable lands on `main`)
+In **Settings > Rules > Rulesets** (or **Settings > Branches** for a classic protection rule), for your default branch:
+
+- **Require a pull request before merging**, so nobody pushes straight to `main`.
+- **Require status checks to pass** and add `security-audit`. If a pull request deletes the workflow, the check
+  never reports and the merge stays blocked.
+- **Do not allow bypassing**, so admins follow the same rule.
+- **Require review from Code Owners**, and keep a `CODEOWNERS` file that lists `/.github/`
+  (see [.github/CODEOWNERS](.github/CODEOWNERS)), so any change to the workflow needs your approval.
+- Under **Settings > Actions > General**, set **Approval for running workflows from fork pull requests** to
+  *Require approval for all outside collaborators*.
+- Organizations: use **Require workflows to pass before merging** in a ruleset so the scan runs from a separate
+  repository that a pull request cannot edit (check that your plan includes it).
+
+What this gives you: a pull request that changes the scan, or contains High/Critical problems, cannot be merged.
+What it does not do: stop someone pushing the code to a *feature branch*, which exists on GitHub until deleted.
+Only secret scanning's push protection blocks at push time, and only for known secret types.
+
+VibeSecurity also reports a workflow that weakens its own scan (`continue-on-error: true`, `fail-on: none`,
+`if: false`, or `|| true` on the command), but that only helps when the check really runs, so it does not replace the settings above.
+
+If you review a finding and decide it is fine, add a comment `vibesecurity-ignore: <rule id>` to that file. The rule id
+is shown in the report. A comment without a rule id does nothing.
