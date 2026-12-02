@@ -284,3 +284,24 @@ def test_hardcoded_jwt_signing_key():
     assert "jwt_hardcoded_secret" not in code_ids("token = jwt.encode(payload, os.environ['JWT_SECRET'], algorithm='HS256')")
     assert "jwt_hardcoded_secret" not in code_ids("const t = jwt.sign({ id: 1 }, key);")
 
+
+
+def test_weakened_scan_step_is_flagged_and_normal_steps_are_not():
+    base = "jobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n"
+    flagged = [
+        "      - uses: Aryan544-byte/VibeSecurity@main\n        continue-on-error: true\n",
+        "      - uses: Aryan544-byte/VibeSecurity@main\n        with:\n          fail-on: 'none'\n",
+        "      - name: scan\n        if: false\n        uses: Aryan544-byte/VibeSecurity@main\n",
+        "      - run: python backend/cli.py . --fail-on none\n",
+        "      - run: python backend/cli.py . --fail-on high || true\n",
+    ]
+    for step in flagged:
+        assert "gha_scan_weakened" in cfg_ids(WF, base + step), step
+    fine = [
+        "      - uses: Aryan544-byte/VibeSecurity@main\n        with:\n          fail-on: 'high'\n",
+        "      - uses: Aryan544-byte/VibeSecurity@main\n      - run: npm test\n        continue-on-error: true\n",
+        "      - run: python backend/cli.py . --fail-on high --changed-only\n",
+        "      - uses: actions/setup-node@v4\n        continue-on-error: true\n",
+    ]
+    for step in fine:
+        assert "gha_scan_weakened" not in cfg_ids(WF, base + step), step
