@@ -1,8 +1,69 @@
 import re
 from typing import List, Dict, Any
 from utils.logger import get_logger
+from scanner.modern_threats import analyze_code_extras
 
 logger = get_logger(__name__)
+
+_DOCSTRING = re.compile(r'("""|\'\'\').*?\1', re.DOTALL)
+_BLOCK_COMMENT = re.compile(r'/\*.*?\*/', re.DOTALL)
+_LINE_COMMENT = re.compile(r'(?m)^[ \t]*(?://|#).*$')
+
+
+def _without_docs(code: str) -> str:
+    """Code with docstrings and comments removed, so example snippets in documentation do not count as real routes."""
+    code = _DOCSTRING.sub("", code)
+    code = _BLOCK_COMMENT.sub("", code)
+    return _LINE_COMMENT.sub("", code)
+
+
+def _in_comment(code: str, pos: int) -> bool:
+    prefix = code[code.rfind("\n", 0, pos) + 1:pos]
+    return prefix.lstrip().startswith(("//", "#", "*", "/*")) or bool(re.search(r'(?<!:)//|\s#', prefix))
+
+
+_PUBLIC_ROUTE_NAMES = {
+    "", "health", "healthz", "ready", "readyz", "livez", "ping", "status", "version", "favicon.ico",
+    "robots.txt", "sitemap.xml", "login", "signin", "sign-in", "signup", "sign-up", "register",
+    "logout", "forgot-password", "reset-password", "verify-email", "csrf-token", "docs", "openapi.json",
+}
+
+
+def _is_public_route(path: str) -> bool:
+    """Routes that must be reachable without logging in: the front page, health probes, sign-in and sign-up."""
+    parts = [p for p in path.lower().split("?")[0].strip("/").split("/") if p]
+    parts = [p for p in parts if p not in ("api", "v1", "v2", "auth")]
+    return len(parts) == 0 or (len(parts) == 1 and parts[0] in _PUBLIC_ROUTE_NAMES)
+
+
+def _inside_option_branch(code: str, pos: int, words: str) -> bool:
+    """True when the line at pos sits in an if/elif/else branch whose condition mentions one of the words."""
+    lines = code[:pos].splitlines()
+    if not lines:
+        return False
+    here = code[code.rfind("\n", 0, pos) + 1:].split("\n", 1)[0]
+    indent = len(here) - len(here.lstrip())
+    for ln in reversed(lines):
+        current = len(ln) - len(ln.lstrip())
+        if not ln.strip() or current >= indent:
+            continue
+        header = re.match(r'\s*(el)?if\b(.*)', ln, re.IGNORECASE)
+        if header and re.search(words, header.group(2), re.IGNORECASE):
+            return True
+        if re.match(r'\s*(?:async\s+def|def|class|function)\b', ln):
+            return False
+        # after an if/elif/else, its sibling branches sit at the same indent and still count
+        indent = current + 1 if (header or re.match(r'\s*else\s*:', ln)) else current
+    return False
+
+
+def _first_live_match(patterns: List[str], code: str):
+    """First regex hit that is not just text inside a comment."""
+    for pattern in patterns:
+        for m in re.finditer(pattern, code, re.IGNORECASE):
+            if not _in_comment(code, m.start()):
+                return m
+    return None
 
 
 def analyze_api_route(code: str) -> List[Dict[str, Any]]:
@@ -38,20 +99,23 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         for pattern in auth_patterns
     )
 
+    # Documentation examples and framework-internal functions (exception handlers,
+    # middleware call_next) are not API routes.
+    live_code = _without_docs(code)
     has_handler = bool(re.search(
         r'(export\s+default\s+(?:async\s+)?function\s*\w*\s*\(\s*(?:req|request)\b|'
-        r'app\.(get|post|put|delete|patch)|'
-        r'router\.(get|post|put|delete)|'
+        r'app\.(get|post|put|delete|patch)\s*\(\s*["\'`]|'
+        r'(?<!self\.)router\.(get|post|put|delete)\s*\(\s*["\'`]|'
         r'@app\.route|'
-        r'async def (?!_)\w+\(\s*request\b)',
-        code,
+        r'async def (?!_|call_next\b)\w+\(\s*request\b(?![^)]*\b(?:exc|exception|call_next)\b))',
+        live_code,
         re.IGNORECASE
     ))
 
     # An app that only serves its root or health check has nothing to protect
     route_paths = re.findall(
-        r'\.(?:get|post|put|delete|patch|api_route)\(\s*["\']([^"\']*)["\']', code)
-    only_public_probes = bool(route_paths) and set(route_paths) <= {"/", "/health", "/healthz"}
+        r'\.(?:get|post|put|delete|patch|api_route)\(\s*["\']([^"\']*)["\']', live_code)
+    only_public_probes = bool(route_paths) and all(_is_public_route(p) for p in route_paths)
 
     if has_handler and not has_auth and not only_public_probes:
         findings.append({
@@ -179,7 +243,8 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         for p in ownership_patterns
     )
 
-    if has_db_query and not has_ownership_filter:
+    # Whose rows a query may return only matters inside an endpoint; a helper function has no caller identity.
+    if has_db_query and not has_ownership_filter and has_handler:
         findings.append({
             "id": "api_unfiltered_query",
             "name": "Database Query Without User Ownership Filter",
@@ -286,8 +351,14 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
     # ── 6. NEW: JWT decode without verify ─────────────────────────────────────
     has_jwt_decode = bool(re.search(r'jwt\.decode\s*\(', code, re.IGNORECASE))
     has_jwt_verify = bool(re.search(r'jwt\.verify\s*\(', code, re.IGNORECASE))
+    # PyJWT and python-jose verify the signature inside jwt.decode(); they require algorithms=[...].
+    # jsonwebtoken's decode() does not verify, and never takes an algorithms argument.
+    # An explicit verify_signature=False is reported by its own rule below.
+    decode_args = re.findall(r'jwt\.decode\s*\(([^)]*)\)', code, re.IGNORECASE | re.DOTALL)
+    python_style_verified = bool(decode_args) and all(re.search(r'algorithms\s*=', a) for a in decode_args)
+    signature_off_explicitly = bool(re.search(r'verify_signature["\']?\s*[:=]\s*False\b', code, re.IGNORECASE))
 
-    if has_jwt_decode and not has_jwt_verify:
+    if has_jwt_decode and not has_jwt_verify and not python_style_verified and not signature_off_explicitly:
         findings.append({
             "id": "jwt_decode_no_verify",
             "name": "JWT Decoded But Signature Not Verified",
@@ -579,13 +650,20 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         })
 
     # ── 13. MD5 or plaintext password storage ─────────────────────────────────
-    md5_password_patterns = [
-        r'md5\s*\([^)]*password[^)]*\)',
-        r'hashlib\.md5',
-        r'createHash\s*\(["\']md5["\']\)',
-        r'crypto\.createHash\s*\(["\']md5["\']\)',
-    ]
-    has_md5_password = any(re.search(p, code, re.IGNORECASE) for p in md5_password_patterns)
+    # MD5 is only a password-storage problem when passwords are involved: it is also
+    # used for ETags and cache keys (usedforsecurity=False), and HTTP Digest auth and
+    # PDF encryption require it by specification.
+    md5_spec_mandated = bool(re.search(
+        r'usedforsecurity\s*=\s*False|www-authenticate|\brfc\s*-?(?:2617|7616|2069)\b|digest auth|/Encrypt\b|pdf\s+encrypt|encrypt\w*\s+pdf',
+        code, re.IGNORECASE))
+    md5_direct = re.search(r'md5\s*\([^)]*password[^)]*\)', code, re.IGNORECASE)
+    md5_near_password = False
+    for m in re.finditer(r'hashlib\.md5|createHash\s*\(["\']md5["\']\)', code, re.IGNORECASE):
+        window = code[max(0, m.start() - 300):m.end() + 300]
+        if re.search(r'pass(?:word|wd)|\bpwd\b', window, re.IGNORECASE):
+            md5_near_password = True
+            break
+    has_md5_password = bool(md5_direct or md5_near_password) and not md5_spec_mandated
     plaintext_compare = bool(re.search(
         r'(?:password|passwd)\s*===?\s*(?:req\.|request\.)',
         code, re.IGNORECASE
@@ -671,18 +749,16 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
 
     # ── 15. Prototype pollution ───────────────────────────────────────────────
     prototype_pollution_patterns = [
-        r'Object\.assign\s*\(\s*\{\s*\}\s*,\s*(?:req\.|request\.|body|params|query|user)',
-        r'Object\.assign\s*\(\s*\w+\s*,\s*(?:req\.|request\.|body|params|query)',
-        r'\bmerge\s*\(\s*\{[^}]*\}\s*,\s*(?:req\.|body|params|query)',
-        r'_\.merge\s*\([^,]+,\s*(?:req\.|body|params)',
-        r'deepmerge\s*\([^,]+,\s*(?:req\.|body|params)',
-        r'\[\s*["\']__proto__["\']\s*\]',
+        # \b so a name like queryDefault or bodyParser is not mistaken for the request's query/body
+        r'Object\.assign\s*\(\s*\{\s*\}\s*,\s*(?:req\.|request\.|(?:body|params|query|user)\b)',
+        r'Object\.assign\s*\(\s*\w+\s*,\s*(?:req\.|request\.|(?:body|params|query)\b)',
+        r'\bmerge\s*\(\s*\{[^}]*\}\s*,\s*(?:req\.|(?:body|params|query)\b)',
+        r'_\.merge\s*\([^,]+,\s*(?:req\.|(?:body|params)\b)',
+        r'deepmerge\s*\([^,]+,\s*(?:req\.|(?:body|params)\b)',
+        # Writing through __proto__; code that merely compares against it or skips it is the defence
+        r'\[\s*["\']__proto__["\']\s*\]\s*(?:\[[^\]]+\]\s*)?=(?!=)',
     ]
-    proto_match = next(
-        (re.search(p, code, re.IGNORECASE) for p in prototype_pollution_patterns
-         if re.search(p, code, re.IGNORECASE)),
-        None
-    )
+    proto_match = _first_live_match(prototype_pollution_patterns, code)
     if proto_match:
         findings.append({
             "id": "prototype_pollution",
@@ -1049,7 +1125,20 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         r'NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\'"]0[\'"]',
         r'check_hostname\s*=\s*False',
     ]
-    ssl_match = next((re.search(p, code, re.IGNORECASE) for p in ssl_disabled_patterns if re.search(p, code, re.IGNORECASE)), None)
+    ssl_match = None
+    for p in ssl_disabled_patterns:
+        for m in re.finditer(p, code, re.IGNORECASE):
+            if _in_comment(code, m.start()):
+                continue
+            # An HTTP/TLS library honouring a caller's verify=False setting is an option
+            # being implemented, not an app that turned verification off.
+            if p.startswith("check_hostname"):
+                if _inside_option_branch(code, m.start(), r'verify|ssl|tls|cert|insecure|hostname'):
+                    continue
+            ssl_match = m
+            break
+        if ssl_match:
+            break
     if ssl_match:
         findings.append({
             "id": "disabled_ssl_verification",
@@ -1203,7 +1292,7 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
         timing_match = re.search(
             r'\b(?:signature|sig|hmac|digest|webhook_secret|api_key|apiKey|reset_token|csrf_token|auth_token)\b'
             r'\s*(?:===|!==|==|!=)\s*'
-            r'(?!(?:null|undefined|None|True|False|""|\'\'|0)\b)[A-Za-z_][A-Za-z0-9_.\[\]\'"]*',
+            r'(?!(?:null|undefined|None|True|False|""|\'\'|0)\b)(?!signal\.|SIG[A-Z]+\b)[A-Za-z_][A-Za-z0-9_.\[\]\'"]*',
             code,
         )
     if timing_match:
@@ -1423,6 +1512,10 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
                 "evidence": gql_introspect.group(0),
                 "fix": "Disable introspection in production: `introspection: process.env.NODE_ENV !== 'production'`.",
             })
+
+    # ── Newer rules: shell and SQL built from variables, SSTI, weak crypto, framework flags ──
+    seen_ids = {f.get("id") for f in findings}
+    findings.extend(f for f in analyze_code_extras(code) if f["id"] not in seen_ids)
 
     # ── Final: Only emit "looks ok" when nothing at all was found ────────────
     if not findings:
