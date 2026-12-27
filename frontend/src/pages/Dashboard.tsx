@@ -181,10 +181,10 @@ export default function Dashboard() {
 
   // --- REPO SHIELD & LOCK STATE ---
   const [lockedRepo, setLockedRepo] = useState(() => {
-    return localStorage.getItem("vibeguard_locked_repo") || "Aryan544-byte/VibeSecurity";
+    return localStorage.getItem("vibesecurity_locked_repo") || "Aryan544-byte/VibeSecurity";
   });
   const [isRepoLocked, setIsRepoLocked] = useState(() => {
-    return localStorage.getItem("vibeguard_shield_locked") !== "false";
+    return localStorage.getItem("vibesecurity_shield_locked") !== "false";
   });
   const [isEditingRepo, setIsEditingRepo] = useState(false);
   const [repoInputVal, setRepoInputVal] = useState(lockedRepo);
@@ -208,7 +208,7 @@ export default function Dashboard() {
   // Live Interception Stream Feed (Persisted locally across all pages)
   const [interceptionStream, setInterceptionStream] = useState<InterceptionItem[]>(() => {
     try {
-      const raw = localStorage.getItem("vibeguard_interception_stream");
+      const raw = localStorage.getItem("vibesecurity_interception_stream");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed.filter((i) => !OLD_SAMPLE_IDS.includes(i.id));
@@ -220,7 +220,7 @@ export default function Dashboard() {
   const saveInterceptionStream = (nextStream: InterceptionItem[]) => {
     setInterceptionStream(nextStream);
     try {
-      localStorage.setItem("vibeguard_interception_stream", JSON.stringify(nextStream));
+      localStorage.setItem("vibesecurity_interception_stream", JSON.stringify(nextStream));
     } catch {}
   };
 
@@ -272,7 +272,7 @@ export default function Dashboard() {
       if (prev.some((p) => p.id === item.id)) return prev;
       const next = [item, ...prev];
       try {
-        localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
+        localStorage.setItem("vibesecurity_interception_stream", JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -296,7 +296,7 @@ export default function Dashboard() {
   // Scans history state (persisted locally so anyone can add, view, and delete records!)
   const [localScans, setLocalScans] = useState<ScanRow[]>(() => {
     try {
-      const raw = localStorage.getItem("vibeguard_scans_history");
+      const raw = localStorage.getItem("vibesecurity_scans_history");
       const parsed = raw ? JSON.parse(raw) : [];
       // Drop old sample rows ("1" to "5") and made-up repository results ("gh_...")
       if (Array.isArray(parsed)) return parsed.filter((s) => !/^([1-5]$|gh_)/.test(s.id));
@@ -308,7 +308,7 @@ export default function Dashboard() {
     setLocalScans((prev) => {
       const next = prev.filter((s) => s.id !== id);
       try {
-        localStorage.setItem("vibeguard_scans_history", JSON.stringify(next));
+        localStorage.setItem("vibesecurity_scans_history", JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -320,7 +320,7 @@ export default function Dashboard() {
     setLocalScans((prev) => {
       const next = prev.filter((s) => !idSet.has(s.id));
       try {
-        localStorage.setItem("vibeguard_scans_history", JSON.stringify(next));
+        localStorage.setItem("vibesecurity_scans_history", JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -330,7 +330,7 @@ export default function Dashboard() {
   const handleToggleLock = () => {
     const nextState = !isRepoLocked;
     setIsRepoLocked(nextState);
-    localStorage.setItem("vibeguard_shield_locked", String(nextState));
+    localStorage.setItem("vibesecurity_shield_locked", String(nextState));
     if (nextState) {
       playCyberAlertSound();
       toast.success(`🔒 Repository Shield Armed! ${lockedRepo} is now locked against malicious code & backdoors.`);
@@ -347,7 +347,7 @@ export default function Dashboard() {
       .replace(/\.git$/i, "")
       .replace(/\/+$/, "");
     setLockedRepo(clean);
-    localStorage.setItem("vibeguard_locked_repo", clean);
+    localStorage.setItem("vibesecurity_locked_repo", clean);
     setIsEditingRepo(false);
     toast.success(`Connected repository updated to ${clean}`);
   };
@@ -448,7 +448,7 @@ export default function Dashboard() {
       branch: newIncident.branch,
       title: "[DEMO] 🚨 Simulated intrusion",
       threat: picked.threat,
-      description: `attempted to push malicious/backdoor code into ${lockedRepo}. VibeGuard Shield rejected the push at the gate!`,
+      description: `attempted to push malicious/backdoor code into ${lockedRepo}. Vibe Security Shield rejected the push at the gate!`,
     });
 
     toast.error(`Demo only: simulated ${picked.cwe} on ${lockedRepo}`, {

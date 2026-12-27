@@ -7,6 +7,38 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+_HEADER_FIXES: Dict[str, str] = {
+    "no_https": "# Redirect all HTTP traffic to HTTPS (e.g. Nginx):\nreturn 301 https://$host$request_uri;",
+    "cors_wildcard": "Access-Control-Allow-Origin: https://your-frontend.example.com",
+    "cors_credentials_wildcard": (
+        "# Never pair '*' with credentials; echo only allowlisted origins:\n"
+        "Access-Control-Allow-Origin: https://your-frontend.example.com\n"
+        "Access-Control-Allow-Credentials: true\n"
+        "Vary: Origin"
+    ),
+    "cors_credentials_missing_vary": "Vary: Origin",
+    "missing_csp": "Content-Security-Policy: default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+    "missing_x_frame": "X-Frame-Options: DENY",
+    "missing_content_type_options": "X-Content-Type-Options: nosniff",
+    "invalid_x_content_type_options": "X-Content-Type-Options: nosniff",
+    "missing_hsts": "Strict-Transport-Security: max-age=31536000; includeSubDomains",
+    "weak_hsts_max_age": "Strict-Transport-Security: max-age=31536000; includeSubDomains",
+    "server_version_leak": "# Hide server version token (e.g. Nginx):\nserver_tokens off;",
+    "x_powered_by_leak": "// Express: disable X-Powered-By leakage:\napp.disable('x-powered-by');",
+    "missing_permissions_policy": "Permissions-Policy: camera=(), microphone=(), geolocation=()",
+    "missing_coop": "Cross-Origin-Opener-Policy: same-origin",
+    "missing_frame_ancestors": "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'",
+    "missing_sri_script": '<script src="https://cdn.example.net/lib.js" integrity="sha384-<hash>" crossorigin="anonymous"></script>',
+}
+
+
+def _attach_fixes(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    for f in findings:
+        if not f.get("fix") and f.get("id") in _HEADER_FIXES:
+            f["fix"] = _HEADER_FIXES[f["id"]]
+    return findings
+
+
 def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
     """
     Audit HTTP response headers for security misconfigurations.
@@ -223,6 +255,7 @@ def audit_headers(headers: Dict[str, str], url: str) -> List[Dict[str, Any]]:
             "evidence": f"CSP missing frame-ancestors: {csp[:100]}",
         })
 
+    _attach_fixes(findings)
     logger.info(f"Header audit complete — {len(findings)} findings")
     return findings
 
@@ -250,7 +283,7 @@ def check_script_integrity(html_content: str, page_url: str) -> List[Dict[str, A
     if not unprotected:
         return []
     shown = unprotected[:5]
-    return [{
+    return _attach_fixes([{
         "id": "missing_sri_script",
         "name": "Third-Party Script Without Subresource Integrity",
         "severity": "medium",
@@ -265,4 +298,4 @@ def check_script_integrity(html_content: str, page_url: str) -> List[Dict[str, A
             "attribute and crossorigin=\"anonymous\" to each cross-origin <script> tag."
         ),
         "evidence": "; ".join(shown) + (f" (+{len(unprotected) - len(shown)} more)" if len(unprotected) > 5 else ""),
-    }]
+    }])

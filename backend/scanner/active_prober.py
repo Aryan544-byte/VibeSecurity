@@ -18,7 +18,7 @@ async def _get_spa_baseline(client: httpx.AsyncClient, base_url: str) -> Optiona
     """Fetch a nonexistent route once to fingerprint SPA 200-OK index.html fallbacks."""
     try:
         res = await client.get(
-            urljoin(base_url, "/__vibeguard_spa_baseline_check__"),
+            urljoin(base_url, "/__vibesecurity_spa_baseline_check__"),
             follow_redirects=False,
         )
         if res.status_code == 200:
@@ -229,9 +229,9 @@ async def probe_error_page_info(client: httpx.AsyncClient, base_url: str) -> Dic
     """Check if error pages leak stack traces or internal path information."""
     # Hit a path that is unlikely to exist to trigger a 404/500
     test_paths = [
-        "/__vibeguard_test_nonexistent_path_xyz__",
-        "/api/__vibeguard_test_xyz__",
-        "/api/v1/__vibeguard_test_xyz__",
+        "/__vibesecurity_test_nonexistent_path_xyz__",
+        "/api/__vibesecurity_test_xyz__",
+        "/api/v1/__vibesecurity_test_xyz__",
     ]
     stack_trace_patterns = [
         r'at\s+\w+\s*\(.*\.js:\d+:\d+\)',   # JS stack trace
@@ -281,7 +281,7 @@ async def probe_error_page_info(client: httpx.AsyncClient, base_url: str) -> Dic
 
 async def probe_open_redirect(client: httpx.AsyncClient, base_url: str) -> Dict[str, Any]:
     """Check for open redirect vulnerabilities via common redirect parameters."""
-    evil_url = "https://evil-vibeguard-test.com"
+    evil_url = "https://evil-vibesecurity-test.com"
     redirect_params = [
         f"?redirect={evil_url}",
         f"?redirect_to={evil_url}",
@@ -510,7 +510,7 @@ async def probe_cors(client: httpx.AsyncClient, base_url: str, endpoint: str) ->
     if not endpoint.startswith('/'):
         endpoint = '/' + endpoint
     url = urljoin(base_url, endpoint)
-    evil_origin = "https://evil-vibeguard-test.com"
+    evil_origin = "https://evil-vibesecurity-test.com"
     for origin in (evil_origin, "null"):
         try:
             res = await client.options(url, headers={"Origin": origin, "Access-Control-Request-Method": "GET"})

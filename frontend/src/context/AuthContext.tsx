@@ -107,6 +107,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── Auth state listener ──────────────────────────────────────────────────
   useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
     let mounted = true;
 
     // Safety fallback: never keep auth in loading state for more than 1 second
@@ -167,6 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── Auth actions ─────────────────────────────────────────────────────────
   const signInWithEmail = async (email: string, password: string) => {
+    if (!supabase) throw new Error("Sign-in requires Supabase configuration in frontend/.env.local.");
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
@@ -175,11 +180,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signUpWithEmail = async (email: string, password: string) => {
+    if (!supabase) throw new Error("Sign-in requires Supabase configuration in frontend/.env.local.");
     const { error } = await supabase.auth.signUp({ email, password });
     if (error) throw error;
   };
 
   const signInWithGoogle = async () => {
+    if (!supabase) throw new Error("Sign-in requires Supabase configuration in frontend/.env.local.");
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -190,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    await supabase?.auth.signOut();
   };
 
   // ── Scan history actions via Backend API ─────────────────────────────────────────────────

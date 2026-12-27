@@ -1,0 +1,76 @@
+// Reusable Declarative Jenkins Pipeline for VibeSecurity AI Code Security Validator.
+// Copy into your repository as Jenkinsfile (or reference via Pipeline from SCM -> ci/Jenkinsfile).
+
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'SCAN_PATH', defaultValue: '.', description: 'Directory or file path to scan')
+        choice(name: 'FAIL_ON', choices: ['high', 'critical', 'medium', 'low', 'none'], description: 'Minimum severity to fail the build')
+        choice(name: 'SCAN_MODE', choices: ['full', 'changed'], description: 'Scan full repository or only git-changed files')
+        string(name: 'EXCLUDE', defaultValue: '', description: 'Comma-separated folders or files to exclude')
+        booleanParam(name: 'CHECK_DEPS', defaultValue: true, description: 'Query OSV.dev and CISA KEV for vulnerable dependencies')
+        booleanParam(name: 'INSTALL_OPENGREP', defaultValue: true, description: 'Download Opengrep v2.0.0 for intrafile AST/taint analysis')
+    }
+
+    environment {
+        VIBESECURITY_REPORT = 'vibesecurity-report.json'
+        VIBESECURITY_SARIF  = 'vibesecurity.sarif'
+        OPENGREP_DIR     = "${WORKSPACE}/.vibesecurity-opengrep"
+    }
+
+    stages {
+        stage('Setup Opengrep') {
+            when { expression { return params.INSTALL_OPENGREP } }
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p "${OPENGREP_DIR}"
+                    if [ ! -x "${OPENGREP_DIR}/opengrep" ]; then
+                        ARCH="$(uname -m)"
+                        case "${ARCH}" in
+                            x86_64) ASSET="opengrep_linux_x86" ;;
+                            aarch64|arm64) ASSET="opengrep_linux_aarch64" ;;
+                            *) ASSET="" ;;
+                        esac
+                        if [ -n "${ASSET}" ]; then
+                            URL="https://github.com/opengrep/opengrep/releases/download/v2.0.0/${ASSET}"
+                            curl -fsSL --retry 2 --max-time 60 "${URL}" -o "${OPENGREP_DIR}/opengrep" \
+                                && chmod +x "${OPENGREP_DIR}/opengrep" \
+                                || echo "Warning: Could not download Opengrep; continuing with built-in AST/SAST rules."
+                        fi
+                    fi
+                '''
+            }
+        }
+
+        stage('VibeSecurity Audit') {
+            steps {
+                sh '''
+                    set -eu
+                    if [ -x "${OPENGREP_DIR}/opengrep" ]; then
+                        export OPENGREP_PATH="${OPENGREP_DIR}/opengrep"
+                    fi
+                    set -- "${SCAN_PATH}" \
+                        --fail-on "${FAIL_ON}" \
+                        --scan-mode "${SCAN_MODE}" \
+                        --output "${VIBESECURITY_REPORT}" \
+                        --sarif "${VIBESECURITY_SARIF}"
+                    if [ -n "${EXCLUDE}" ]; then
+                        set -- "$@" --exclude "${EXCLUDE}"
+                    fi
+                    if [ "${CHECK_DEPS}" = "false" ]; then
+                        set -- "$@" --no-deps
+                    fi
+                    python3 backend/cli.py "$@"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: "${VIBESECURITY_REPORT},${VIBESECURITY_SARIF}", allowEmptyArchive: true
+        }
+    }
+}

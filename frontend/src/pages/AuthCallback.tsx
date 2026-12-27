@@ -12,10 +12,18 @@ export default function AuthCallback() {
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (!supabase) {
+      navigate("/login", { replace: true });
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = Date.now() + 15000;
     // Supabase handles the token exchange automatically via onAuthStateChange.
     // We just poll for the session and redirect once it's available.
     const check = async () => {
-      const { data } = await supabase.auth.getSession();
+      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (cancelled) return;
       if (data.session) {
         // Check if they were upgrading a plan
         const pendingPlan = sessionStorage.getItem("pending_plan");
@@ -28,11 +36,18 @@ export default function AuthCallback() {
           navigate("/dashboard", { replace: true });
         }
       } else {
-        // Retry after a short delay
-        setTimeout(check, 500);
+        if (Date.now() >= deadline) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        timer = setTimeout(check, 500);
       }
     };
     check();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [navigate]);
 
   return (

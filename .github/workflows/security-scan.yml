@@ -54,7 +54,7 @@ jobs:
           if [ -x "${{ runner.temp }}/vibesecurity-opengrep/opengrep" ]; then
             export OPENGREP_PATH="${{ runner.temp }}/vibesecurity-opengrep/opengrep"
           fi
-          python backend/cli.py . --fail-on high --changed-only --exclude ai,backend/scanner,tests,benchmarks,codeSamples.ts --output security-report.json --sarif vibeguard.sarif
+          python backend/cli.py . --fail-on high --changed-only --exclude ai,backend/scanner,tests,benchmarks,codeSamples.ts --output security-report.json --sarif vibesecurity.sarif
 
       - name: Upload Security Report Artifact
         if: always()
@@ -63,4 +63,4 @@ jobs:
           name: security-audit-report
           path: |
             security-report.json
-            vibeguard.sarif
+            vibesecurity.sarif

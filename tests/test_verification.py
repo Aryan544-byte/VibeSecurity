@@ -26,10 +26,10 @@ def test_an_exposed_file_is_proven_without_copying_it():
 
 def test_redirect_must_really_leave_the_site():
     def stays(request):  # keeps the address only as a query value
-        return httpx.Response(302, headers={"location": "/login?next=https://evil-vibeguard-test.com"})
+        return httpx.Response(302, headers={"location": "/login?next=https://evil-vibesecurity-test.com"})
 
     def leaves(request):
-        return httpx.Response(302, headers={"location": "https://evil-vibeguard-test.com/x"})
+        return httpx.Response(302, headers={"location": "https://evil-vibesecurity-test.com/x"})
 
     assert run(probe_open_redirect, stays) is None
     assert run(probe_open_redirect, leaves)["id"] == "open_redirect"

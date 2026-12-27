@@ -1,223 +1,152 @@
-# VibeGuard 🛡️
+# Vibe Security 🛡️
 
-[![VibeSecurity Code Guard](https://github.com/Aryan544-byte/VibeSecurity/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Aryan544-byte/VibeSecurity/actions/workflows/security-scan.yml)
-[![Real-Time Shield](https://img.shields.io/badge/VibeSecurity%20Shield-Active%20%26%20Armed-00D68F)](https://vibe-security.vercel.app/dashboard)
+[![Vibe Security Code Guard](https://github.com/Aryan544-byte/VibeSecurity/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Aryan544-byte/VibeSecurity/actions/workflows/security-scan.yml)
+[![Real-Time Shield](https://img.shields.io/badge/Vibe%20Security%20Shield-Active%20%26%20Armed-00D68F)](https://vibe-security.vercel.app/dashboard)
 
-**Security Audit Tool & Real-Time Defense Shield for AI-Coded Apps**
+**Autonomous Security Validation & Dual-Layer Remediation Platform for AI-Generated Code**
 
-VibeGuard scans apps built with AI coding assistants (Cursor, Copilot, Lovable, Bolt) for critical security vulnerabilities — exposed API keys, RLS misconfigurations, missing rate limiting, and insecure headers.
+Vibe Security scans web apps and repositories built with AI coding assistants (Cursor, GitHub Copilot, Lovable, Bolt.new, v0) for critical vulnerabilities — exposed API keys, disabled Row-Level Security (RLS), missing rate limiting, injection flaws, SSRF, and insecure headers.
+
+Every finding is delivered with **Dual-Layer Remediation**:
+- **Technical layer (engineers):** exact file/line/evidence, CWE mapping, and a drop-in hardened code patch.
+- **Business impact layer (founders):** plain-English risk explanation (financial, user, and legal impact such as GDPR / DPDP Act exposure or runaway API bills).
+
+---
 
 ## How It Works
 
-1. Submit a URL → VibeGuard opens it in a real headless browser (Playwright)
-2. Intercepts all network requests, downloads JS bundles, scans for exposed secrets
-3. Audits HTTP security headers, discovers API endpoints, tests rate limiting
-4. **Killer feature:** Finds Supabase anon key in JS bundle → queries database as anonymous user → confirms RLS is off. Zero credentials needed.
-5. Returns a structured security report with risk score in 60–120 seconds
+### Dynamic URL Audit (Playwright + Active Proof)
+1. Opens the target URL in headless **Chromium (Playwright)** and intercepts network requests.
+2. Downloads compiled JS chunks and source maps, scanning against **50+ secret patterns** (Stripe `sk_live_`, OpenAI, Anthropic, AWS `AKIA`, SendGrid, Supabase service-role, GitHub, Groq, etc.).
+3. Audits HTTP security headers (CORS wildcards, CSP, `X-Frame-Options`, `frame-ancestors`, HSTS, `X-Content-Type-Options`, COOP, Permissions-Policy, SRI).
+4. Discovers API routes and fires a **20-request burst** to verify HTTP `429` throttling (Denial-of-Wallet protection).
+5. **Zero-credential RLS proof:** extracts the public Supabase URL and `anon` key from client bundles and queries tables as an unauthenticated visitor to prove whether RLS is off (active tests run only on verified owned sites).
+6. Checks for **CVE-2025-29927** (`x-middleware-subrequest` Next.js Middleware bypass), cloud storage exposure, and outdated packages.
+
+### Static Code, Repo, Local Pre-Push & CI/CD Validation
+- **Local Pre-Push Hook (100% local & offline):** scans changed files across unpushed commits in **~0.28s** and blocks pushes on Critical/High findings without sending code off your machine.
+- **Pure-Python AST Analyzer** (`backend/scanner/python_ast_checker.py`): zero-dependency in-memory stdlib `ast` checks and regex false-positive suppression for `.py` files.
+- **Opengrep v2.0.0 Intrafile Taint Engine** (`backend/rules/security.yml`): 24 custom rules covering JS/TS and Python (`CWE-89`, `78`, `79`, `94`, `22`, `918`, `943`, `502`, `601`, `347`, `295`, `916`, LLM output sinks).
+- **Schema, Rules, Env & Infra:** PostgreSQL RLS/schema SQL, Firebase `.rules`, `.env` names, GitHub Actions workflows, Dockerfiles, `docker-compose.yml`, `vercel.json`, `nginx.conf`, and `next.config.js`.
+- **Dependency Auditing:** parses `package-lock.json`, `package.json`, `yarn.lock`, `pnpm-lock.yaml`, `requirements.txt`, `poetry.lock`, `Pipfile.lock`, `Cargo.lock`, and `go.mod`, querying [OSV.dev](https://osv.dev) and CISA KEV (disable with `--no-deps` for fully offline runs).
+
+---
 
 ## Project Structure
 
-```
+```text
 VibeSecurity/
 ├── backend/                 # FastAPI scanner API and CLI
 │   ├── main.py              # App entry point
-│   ├── cli.py               # Code scanner for CI and git hooks
-│   ├── api/                 # Routes, auth, rate limits, payments, reports
-│   ├── scanner/             # URL, code, schema and dependency scanners
-│   └── utils/               # Helpers, SSRF guard, mailer
+│   ├── cli.py               # Local pre-push hook & CI/CD validator
+│   ├── api/                 # Routes, auth, rate limits, alerts, PDF reports
+│   ├── rules/security.yml   # Custom Opengrep rules (JS/TS & Python)
+│   ├── scanner/             # URL, code, Python AST, Opengrep, RLS, header, secret & dep scanners
+│   ├── utils/               # Helpers, SSRF guard, mailer
+│   └── mock_vulnerable_target.py  # Local intentionally vulnerable demo target
 ├── ai/                      # Knowledge base, ML engine, pattern learner, zero-day heuristics
-├── frontend/                # Vite + React + Tailwind + shadcn/ui
-└── tests/                   # Python test suite
+├── ci/                      # Reusable GitLab CI & Jenkins templates + integration guide
+├── benchmarks/              # Smoke test, CWE Top 25 audit, external suite adapters & latency check
+├── frontend/                # Vite + React + TypeScript + Tailwind + shadcn/ui dashboard
+├── tests/                   # 260+ pytest unit & integration tests
+├── action.yml               # Reusable GitHub Actions composite action
+└── start.bat                # Convenience launcher for Windows (backend + frontend)
 ```
+
+---
 
 ## Quick Start
 
-Windows PowerShell, from the repository root. `start.bat` runs both servers once set up.
+Tested on Windows with Python 3.13 and Node.js 24. Open two PowerShell terminals in the repository root. In the first, install and start the API.
 
 ```powershell
 cd backend
 python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
-playwright install chromium
-copy .env.example .env      # then fill in the values
-uvicorn main:app --reload
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m playwright install chromium
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+.\venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
+
+In the second terminal, start the web app.
 
 ```powershell
 cd frontend
-npm install
-npm run dev
+npm.cmd ci
+npm.cmd run dev
 ```
 
-Run the tests from the repository root:
+Open [the app](http://localhost:5173) or [the API docs](http://localhost:8000/docs). On later runs, you can launch both servers with `start.bat` from the repository root.
+
+**Quick demo** — Open the [local example report](http://localhost:5173/audit?example=1) to explore the findings and suggested fixes. This uses bundled sample data and requires no account or live target.
+
+Guest mode works without Supabase. For accounts and saved history, run [the schema](frontend/supabase_schema.sql) and then the [migrations](frontend/supabase_migrations/) in your Supabase project. Fill in the Supabase settings in `backend/.env`. Copy `frontend/.env.example` to `frontend/.env.local` and enter the same project's URL and public key. Keep the service role key in the backend only. Restart both servers after editing these files.
+
+For a hosted frontend, set `VITE_API_URL` to the HTTPS API origin and provide the public Supabase settings before building. Set `FRONTEND_URL` on the API to the frontend origin.
+
+### Run Tests & Checks
+
+Run these from the repository root.
 
 ```powershell
-backend\venv\Scripts\python -m pytest tests
+# Backend tests (262 tests)
+backend\venv\Scripts\python -m pytest tests -q
+
+# Frontend tests & production build
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run typecheck
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run build
+
+# Benchmarks & audits
+backend\venv\Scripts\python benchmarks\run.py
+backend\venv\Scripts\python benchmarks\cwe_top25.py
+backend\venv\Scripts\python benchmarks\external.py --perf
 ```
+
+---
 
 ## Tech Stack
 
-| Layer | Tool |
-|-------|------|
-| Backend | Python (3.13 tested) + FastAPI |
-| Browser | Playwright (Chromium) |
-| AI fix suggestions | Groq API (`GROQ_API_KEY`) |
-| Detection engine | `ai/`, local, standard library only |
-| Frontend | Vite + React + Tailwind + shadcn/ui |
-| Auth and database | Supabase |
-| Payments | Lemon Squeezy |
-| Email alerts | Resend |
-
-## AI Detection Engine
-
-Every scan runs the knowledge base, ML engine, learned patterns and zero-day heuristics.
-Scans do **not** train the models. Training happens only through reviewed feedback:
-
-- `POST /api/v1/ai/learn` and `/ai/retrain` need the `X-Admin-Token` header (`AI_ADMIN_TOKEN`).
-- Mark a wrong finding with `"false_positive": true`; send an empty `findings` list for known-clean code.
-- Credentials are redacted before anything is stored in `ai/data/` (ignored by git).
-
-## Security Setup
-
-- **Database:** new projects run `frontend/supabase_schema.sql`. Existing projects run
-  `frontend/supabase_migrations/20261126_lock_down_profiles.sql`.
-- **Payments:** the webhook needs `LEMON_SQUEEZY_WEBHOOK_SECRET` and `SUPABASE_SERVICE_ROLE_KEY`.
-- **Scanner:** private and internal addresses are refused. For local testing only, set
-  `ALLOW_PRIVATE_SCAN_TARGETS=1`.
-
-## Live Dashboard Alerts
-
-CI can report each result to your own dashboard. Only you receive it, and browsers cannot send alerts.
-
-1. Run `frontend/supabase_migrations/20261126_private_alert_channel.sql` in Supabase.
-2. On the backend set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALERT_USER_ID` and `ALERT_INGEST_TOKEN`.
-3. In the repository's CI secrets set `VIBESECURITY_ALERT_URL` (backend address) and
-   `VIBESECURITY_ALERT_TOKEN` (same value as `ALERT_INGEST_TOKEN`).
-
-## Evidence Levels
-
-Every finding is labelled. **Proven**: the scanner obtained something it should not have (an exposed
-file, database rows, a redirect to another site); only on verified sites. **Observed**: seen directly
-but not shown to be exploitable (missing header, key in a script). **Suspected**: pattern matches,
-dependency versions and AI suggestions. No scanned code is executed.
-
-## Experimental Code Model
-
-Our own model (CodeBERT fine-tuned on CVEfixes) runs locally on pasted code and repository scans.
-It **did not pass its test** and is used only as a hint:
-
-| On 145 unseen fix pairs | Result |
+| Layer | Technology |
 |---|---|
-| Flawed version ranked above its fix | 66% (guessing 50%) |
-| Flawed functions flagged | 28% |
-| Fixed functions wrongly flagged | 16.5% (limit was 12%) |
+| Backend API & CLI | Python 3.11+ (3.13 tested) + FastAPI |
+| Headless Browser | Playwright (Chromium) |
+| Static / Taint Engine | Opengrep v2.0.0 (JS/TS & Python) + stdlib `ast` checker (Python) |
+| Detection Engine | Local `ai/` knowledge base, heuristics & ML engine |
+| AI Fix Suggestions | Groq API (optional, `GROQ_API_KEY`) or local Ollama (optional) |
+| Frontend | Vite + React + TypeScript + Tailwind CSS + shadcn/ui |
+| Auth, DB & Live Alerts | Supabase (private Realtime WebSocket broadcast channels) |
+| PDF Reports | ReportLab |
+| CI/CD | GitHub Actions (`action.yml`), GitLab CI (`ci/gitlab-ci.yml`), Jenkins (`ci/Jenkinsfile`) |
+| Email Alerts | Resend (optional) |
 
-On 31 short hand-written examples it flagged 13 of 14 flawed and 9 of 17 safe functions.
-In real code, where few functions are flawed, most hints will be wrong. Hints are "info",
-experimental, at most five per scan, and do not change the risk score. It also tells the AI review
-which functions to read first (that benefit has not been measured). `CODE_MODEL_ENABLED=0` turns it
-off. It needs `pip install -r backend/requirements-model.txt` and about 800 MB of memory; without
-them scans simply run without it. The model files in `ai/models/` are not in git.
+---
 
-Instead of running it on the paid website server, it can run for free on your own computer, with
-the website calling out to it through a tunnel: see
-[ai/training/RUN_MODEL_ON_YOUR_PC.md](ai/training/RUN_MODEL_ON_YOUR_PC.md). Set `MODEL_SERVICE_URL`
-and `MODEL_SERVICE_TOKEN` on the website's server to use this instead of `CODE_MODEL_ENABLED`; if
-your computer is off, scans simply run without the hint.
+## CI/CD & Local Pre-Push Validation
 
-Attribution: trained on [CVEfixes](https://zenodo.org/records/13118970) (Bhandari, Naseer, Moonen;
-CC BY 4.0). Base model `microsoft/codebert-base`: its
-[GitHub repository](https://github.com/microsoft/CodeBERT) states MIT, but that licence text does
-not say whether it covers the trained weights, so confirm before commercial use.
+See [ci/README.md](ci/README.md) for full setup guides across **GitHub Actions**, **GitLab CI**, **Jenkins**, and local git hooks.
 
-## AI Review
+### 1. Local Pre-Push Hook (100% Local, Offline, `<1s`)
 
-Optional, off by default, signed-in users only, for pasted code and repository scans. Excerpts around
-risky code (about 10,000 characters per scan) are sent to Groq after detected secrets are removed.
-Results are marked **Suspected**; answers that do not quote a real line are discarded.
-Groq says it does not retain inference data by default and offers Zero Data Retention in its console's
-Data Controls. Check its terms before sending customers' code.
-
-## Deeper Code Analysis
-
-Code and repository scans also run [Opengrep](https://github.com/opengrep/opengrep) (LGPL-2.1) with
-our own rules in `backend/rules/security.yml`. Do not add rules from the Semgrep or Opengrep
-registries: their licences do not allow use in a hosted service.
-
-Install v2.0.0 from the project's releases into `tools/opengrep/` (ignored by git) or set
-`OPENGREP_PATH`. The server needs the build for its own operating system. Without it, scans say
-that deeper analysis did not run.
-
-## Dependency Checks
-
-Repository scans read `package-lock.json`, `package.json` and `requirements.txt` and look up every
-exactly versioned package in [OSV](https://osv.dev). Matches on CISA's Known Exploited
-Vulnerabilities list (cached for a day) are shown first. Package names and versions are sent to OSV.
-Version ranges without a lockfile, and `yarn.lock` or `pnpm-lock.yaml`, are not checked.
-
-## Website Scans: Passive and Active
-
-Anyone gets a **passive** scan: it reads only what a normal visit loads.
-**Active** tests (rate limits, database and storage access, probing) run only for a signed-in user
-who has proven control of the site with the token file, meta tag or DNS TXT record shown after a scan.
-Set `OWNERSHIP_SECRET` on the backend. Each active test is recorded in `AUDIT_LOG`.
-
-## Benchmark
-
-```powershell
-backend\venv\Scripts\python benchmarks\run.py
-```
-
-Scores the rules and AI engine against `benchmarks/baseline.json`. The 28 built-in cases are a
-small hand-written smoke test, not a measure of real-world accuracy.
-
-## Training the Code Model
-
-Run in its own terminal. It downloads CVEfixes (about 12.7 GB), prepares the data, trains
-`microsoft/codebert-base` on your GPU and scores the result. Press Ctrl+C once to stop; running
-it again continues. Everything is written to `ai/training/data/` and `ai/training/runs/`,
-which are not committed to git, so back up `runs/` yourself.
-
-```powershell
-D:\Scanner\VibeSecurity\ai\training\train.bat
-```
-
-Before using a trained model commercially: CVEfixes data is CC BY 4.0 (credit the authors), and
-the `codebert-base` model page states no licence.
-
-### Version 2
-
-Version 1 memorised its training data and flagged 83% of clean code on unseen projects.
-`ai/training/train_v2.bat` uses only trustworthy before/after pairs, freezes the lower layers and
-is judged against a pass mark fixed in `evaluate.py` before training. It downloads the dataset again
-if needed. Read `ai/training/data/v2/audit.json` and `audit_examples.txt`. Do not connect a model
-that has not passed.
-
-## Monetization
-
-| Tier | Price | Features |
-|------|-------|----------|
-| **Starter** | Free | URL scan, issue names + severity, 3 scans/day |
-| **Pro** | $15/mo | Unlimited scans, AI fixes, code paste, PDF export, GitHub monitoring |
-| **Team** | $49/mo | 10 projects, white-label reports, Slack/email alerts |
-
-## 🚀 CI/CD & Local Terminal Security Validation
-
-### 1. Local Terminal (Pre-Push Hook)
-Block vulnerable AI-generated code right inside your terminal before it leaves your machine:
 ```bash
 python backend/cli.py --install-hook
 ```
-Now, whenever you run `git push`:
-- Scans all files against 30+ CWE Top 25 & OWASP rules in ~1 second.
-- Prints exact vulnerability details, line numbers, and instant fixes in your terminal.
-- Automatically aborts the push if Critical/High vulnerabilities exist.
 
-### 2. GitHub Actions CI/CD Plugin
-Add `.github/workflows/security-scan.yml` to your repository:
+Installs `.git/hooks/pre-push` running:
+
+```sh
+"<python>" "<repo>/backend/cli.py" . --changed-only --no-deps --no-opengrep --fail-on high
+```
+
+- Scans changed files across all unpushed commits (`@{u}...HEAD`, falling back to `HEAD~1..HEAD`).
+- Runs entirely offline in **~0.28s** average with zero external network calls.
+- Aborts the push automatically when Critical or High issues are detected.
+
+### 2. GitHub Actions CI/CD Quality Gate
+
 ```yaml
-name: VibeSecurity Code Guard
+name: Vibe Security Code Guard
 
 on: [push, pull_request]
 
@@ -230,49 +159,64 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
-      # Pin to a full commit SHA (see "Pin the action" below), not @main
+      # Pin to a full 40-char commit SHA rather than @main
       - uses: Aryan544-byte/VibeSecurity@<full-commit-sha>   # v1.0
         with:
           fail-on: 'high'
+          scan-mode: 'changed'
+          output: 'vibesecurity-report.json'
+          sarif: 'vibesecurity.sarif'
 ```
-The job turns red when the scan finds High or Critical issues. **On its own that does not protect anything**:
-a workflow on `push` runs after GitHub has already received the code, and anyone who can change the
-`.yml` in a pull request can switch the scan off. Do the setup below so a vulnerable change cannot reach your main branch.
 
-#### Pin the action
-`uses: Aryan544-byte/VibeSecurity@main` means "run whatever is on the `main` branch of that repository today".
-If that repository ever changes (a mistake, or a stolen account), every project using `@main` runs the new code
-with its own secrets, on its next push. A full commit SHA names one exact, unchangeable version instead.
+#### Pinning & Branch Protection
+- **Pin by full commit SHA:** prevents upstream tag/branch tampering from executing untrusted code in CI.
+- **Require pull requests + required status check (`security-audit`)** in **Settings → Rules → Rulesets** so failing or tampered PRs cannot merge to `main`.
+- **Require Code Owner review** using [.github/CODEOWNERS](.github/CODEOWNERS) so changes to workflows, `action.yml`, `backend/cli.py`, `backend/scanner/`, or `backend/rules/` require explicit approval.
+- To accept a reviewed finding, add `vibesecurity-ignore: <rule_id>` to that file (a bare marker without a rule ID is ignored).
 
-1. Open the VibeSecurity repository, then **Commits**, and copy the 40-character code of the version you reviewed
-   (or click the copy icon next to a release).
-2. Write it after the `@`, with the version in a comment so people can read it:
-   `uses: Aryan544-byte/VibeSecurity@0123456789abcdef0123456789abcdef01234567   # v1.0`
-3. To update, repeat with a newer commit after you have looked at what changed. Dependabot can propose these updates.
+### 3. GitLab CI & Jenkins
+- **GitLab CI:** include [ci/gitlab-ci.yml](ci/gitlab-ci.yml).
+- **Jenkins:** use [ci/Jenkinsfile](ci/Jenkinsfile).
 
-A tag such as `@v1` is easier to read but the owner can move it, so use the SHA.
+---
 
-#### Make it enforceable (so nothing vulnerable lands on `main`)
-In **Settings > Rules > Rulesets** (or **Settings > Branches** for a classic protection rule), for your default branch:
+## Benchmarks & Coverage
 
-- **Require a pull request before merging**, so nobody pushes straight to `main`.
-- **Require status checks to pass** and add `security-audit`. If a pull request deletes the workflow, the check
-  never reports and the merge stays blocked.
-- **Do not allow bypassing**, so admins follow the same rule.
-- **Require review from Code Owners**, and keep a `CODEOWNERS` file that lists `/.github/`
-  (see [.github/CODEOWNERS](.github/CODEOWNERS)), so any change to the workflow needs your approval.
-- Under **Settings > Actions > General**, set **Approval for running workflows from fork pull requests** to
-  *Require approval for all outside collaborators*.
-- Organizations: use **Require workflows to pass before merging** in a ruleset so the scan runs from a separate
-  repository that a pull request cannot edit (check that your plan includes it).
+| Check | Command | Latest Measured Result |
+|---|---|---|
+| Core smoke suite (28 hand-written cases) | `python benchmarks/run.py` | `code_scan`: **100%** detection, **7.1%** false-alarm rate |
+| CWE Top 25 & AI-Web audit | `python benchmarks/cwe_top25.py` | **19/25 (76.0%)** Top 25 (6 uncovered are C/C++ memory safety); **10/10 (100%)** AI-Web CWEs; **42** unique CWEs |
+| Local pre-push hook latency | `python benchmarks/external.py --perf` | **274.1 ms** min / **275.9 ms** avg (target `<1,000 ms`) |
 
-What this gives you: a pull request that changes the scan, or contains High/Critical problems, cannot be merged.
-What it does not do: stop someone pushing the code to a *feature branch*, which exists on GitHub until deleted.
-Only secret scanning's push protection blocks at push time, and only for known secret types.
+External dataset adapters in [benchmarks/external.py](benchmarks/external.py) support user-supplied copies of **OWASP Benchmark v1.2** (`--suite owasp`), **SATE IV Juliet** (`--suite juliet`), **FormAI** (`--suite formai`), and JSONL suites such as **MultiAIGCD**, **KodCode**, and **The Stack** (`--suite jsonl`). No external datasets are bundled and no unmeasured scores are claimed.
 
-VibeSecurity also reports a workflow that weakens its own scan (`continue-on-error: true`, `fail-on: none`,
-`if: false`, or `|| true` on the command), but that only helps when the check really runs, so it does not replace the settings above.
+---
 
-If you review a finding and decide it is fine, add a comment `vibesecurity-ignore: <rule id>` to that file. The rule id
-is shown in the report. A comment without a rule id does nothing.
+## Evidence Levels & Passive vs. Active Scans
+
+Every finding carries an explicit evidence level:
+- **Proven:** the scanner obtained something it should not have (exposed file, database rows, open redirect); runs only on ownership-verified sites.
+- **Observed:** seen directly in HTTP headers, scripts, or bundles, but not actively exploited.
+- **Suspected:** static pattern matches, dependency versions, and AI suggestions.
+
+Anyone can run a **passive** scan (reads only what a normal page load returns). **Active** probes (rate limits, RLS probing, storage tests, CVE-2025-29927 probe) require a signed-in user who has proven site ownership (`OWNERSHIP_SECRET`). All active tests are logged in `AUDIT_LOG`, and private/internal targets are blocked by SSRF guards (set `ALLOW_PRIVATE_SCAN_TARGETS=1` for local testing against `backend/mock_vulnerable_target.py` only).
+
+---
+
+## Security & AI Configuration
+
+- **Database schema:** new projects run [frontend/supabase_schema.sql](frontend/supabase_schema.sql); existing projects apply migrations under `frontend/supabase_migrations/`.
+- **Live dashboard alerts:** CI posts findings using `VIBESECURITY_ALERT_URL` and `VIBESECURITY_ALERT_TOKEN` to `POST /api/v1/alerts/incident`, which broadcasts over each user's private Supabase Realtime WebSocket channel (browsers cannot spoof alerts).
+- **AI Detection Engine:** scans do **not** self-train. Reviewed feedback requires `X-Admin-Token` (`AI_ADMIN_TOKEN`) on `POST /api/v1/ai/learn` and `/ai/retrain`; credentials are redacted before writing to `ai/data/` (gitignored).
+- **Optional AI Review:** off by default, signed-in users only, sends redacted excerpts to Groq. Answers that do not quote a real line are discarded.
+- **Optional Opengrep:** install v2.0.0 into `tools/opengrep/` (gitignored) or set `OPENGREP_PATH`. Do not add Semgrep/Opengrep registry rules (their licences prohibit hosted-service use).
+- **Experimental Code Model:** fine-tuned on [CVEfixes](https://zenodo.org/records/13118970) (Bhandari, Naseer, Moonen; CC BY 4.0) using `microsoft/codebert-base`. Because it did not pass its held-out test threshold (66% pair ranking, 28% recall, 16.5% FPR vs 12% limit on 145 unseen fix pairs), it runs solely as an `info` hint (max 5/scan, zero effect on risk score) and can be disabled with `CODE_MODEL_ENABLED=0` or hosted on your own PC via [ai/training/RUN_MODEL_ON_YOUR_PC.md](ai/training/RUN_MODEL_ON_YOUR_PC.md).
+- **Training scripts:** see `ai\training\HOW_TO_RUN.md` and `ai\training\train_v2.bat` (confirm base-model licence before commercial deployment).
+
+---
+
+## Disclaimer
+
+Use Vibe Security only on applications and repositories you own or have explicit permission to test.

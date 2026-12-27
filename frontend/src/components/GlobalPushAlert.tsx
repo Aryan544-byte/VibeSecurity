@@ -52,12 +52,12 @@ export function GlobalPushAlert() {
 
         // Persist to localStorage stream so Dashboard immediately reflects it
         try {
-          const raw = localStorage.getItem("vibeguard_interception_stream");
+          const raw = localStorage.getItem("vibesecurity_interception_stream");
           const stream: InterceptionItem[] = raw ? JSON.parse(raw) : [];
           if (!stream.some((p) => p.id === item.id)) {
             const next = [item, ...stream];
-            localStorage.setItem("vibeguard_interception_stream", JSON.stringify(next));
-            window.dispatchEvent(new CustomEvent("vibeguard_stream_updated", { detail: next }));
+            localStorage.setItem("vibesecurity_interception_stream", JSON.stringify(next));
+            window.dispatchEvent(new CustomEvent("vibesecurity_stream_updated", { detail: next }));
           }
         } catch {
           // ignore
@@ -84,7 +84,7 @@ export function GlobalPushAlert() {
             branch: item.branch,
             title: "🚨 Remote Push Aborted — Intrusion Intercepted in Realtime!",
             threat: item.threat,
-            description: `Malicious push attempted on ${item.repo} by ${item.committer}. VibeGuard Shield rejected it!`,
+            description: `Malicious push attempted on ${item.repo} by ${item.committer}. Vibe Security Shield rejected it!`,
           });
         } else {
           toast.success(`✅ Clean push verified on ${item.repo}!`, {

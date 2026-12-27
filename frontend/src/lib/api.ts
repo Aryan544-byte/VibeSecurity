@@ -4,6 +4,7 @@ import { supabase } from "./supabase";
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export async function getAuthHeader(): Promise<Record<string, string>> {
+  if (!supabase) return { "Content-Type": "application/json" };
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (token) {

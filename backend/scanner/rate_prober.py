@@ -14,7 +14,7 @@ CONCURRENT_REQUESTS = 5
 # POST-only endpoints, which are the most common brute-force target.
 AUTH_PROBE_PATHS = ["/api/auth/signin", "/api/login", "/auth/login", "/api/auth/forgot-password"]
 AUTH_PROBE_COUNT = 8
-AUTH_PROBE_EMAIL = "definitely-not-real-vibeguard-test@example.com"
+AUTH_PROBE_EMAIL = "definitely-not-real-vibesecurity-test@example.com"
 
 
 async def probe_rate_limits(
@@ -65,6 +65,16 @@ async def probe_rate_limits(
                 "evidence": (
                     f"{result['success_count']}/{PROBE_COUNT} requests returned 200 OK. "
                     f"Avg response time: {result['avg_ms']}ms"
+                ),
+                "fix": (
+                    "import { Ratelimit } from '@upstash/ratelimit';\n"
+                    "import { Redis } from '@upstash/redis';\n"
+                    "const ratelimit = new Ratelimit({\n"
+                    "  redis: Redis.fromEnv(),\n"
+                    "  limiter: Ratelimit.slidingWindow(10, '1 m'),\n"
+                    "});\n"
+                    "const { success } = await ratelimit.limit(userId);\n"
+                    "if (!success) return Response.json({ error: 'Too many requests' }, { status: 429 });"
                 ),
             })
         elif result["has_rate_limit"]:
@@ -162,6 +172,16 @@ async def probe_auth_rate_limit(base_url: str) -> List[Dict[str, Any]]:
                         "and per account on this endpoint."
                     ),
                     "evidence": f"{len(statuses)} requests sent, status codes: {statuses}",
+                    "fix": (
+                        "import { Ratelimit } from '@upstash/ratelimit';\n"
+                        "import { Redis } from '@upstash/redis';\n"
+                        "const authLimiter = new Ratelimit({\n"
+                        "  redis: Redis.fromEnv(),\n"
+                        "  limiter: Ratelimit.slidingWindow(5, '1 m'),\n"
+                        "});\n"
+                        "const { success } = await authLimiter.limit(`${ip}:${email}`);\n"
+                        "if (!success) return Response.json({ error: 'Too many attempts' }, { status: 429 });"
+                    ),
                 })
     return findings
 

@@ -47,7 +47,7 @@ function join(userId: string | null) {
 let watchingAuth = false;
 
 function watchAuth() {
-  if (watchingAuth) return;
+  if (!supabase || watchingAuth) return;
   watchingAuth = true;
   // Fires immediately with the current session, then on every change.
   // Deferred because Supabase calls must not run inside this callback.

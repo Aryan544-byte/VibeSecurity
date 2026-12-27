@@ -1,0 +1,75 @@
+# Reusable GitLab CI template for VibeSecurity AI Code Security Validator.
+#
+# Usage in your project's .gitlab-ci.yml:
+#   include:
+#     - local: 'ci/gitlab-ci.yml'
+#   # Override variables as needed:
+#   variables:
+#     VIBESECURITY_FAIL_ON: "high"
+#     VIBESECURITY_SCAN_MODE: "changed"
+
+variables:
+  VIBESECURITY_PATH: "."
+  VIBESECURITY_FAIL_ON: "high"
+  VIBESECURITY_SCAN_MODE: "full"
+  VIBESECURITY_OUTPUT: "vibesecurity-report.json"
+  VIBESECURITY_SARIF: "vibesecurity.sarif"
+  VIBESECURITY_EXCLUDE: ""
+  VIBESECURITY_CHECK_DEPS: "true"
+  VIBESECURITY_INSTALL_OPENGREP: "true"
+  VIBESECURITY_OPENGREP_VERSION: "v2.0.0"
+
+vibesecurity-audit:
+  stage: test
+  image: python:3.11-slim
+  cache:
+    key: "vibesecurity-opengrep-${VIBESECURITY_OPENGREP_VERSION}"
+    paths:
+      - .vibesecurity-cache/
+  before_script:
+    - |
+      if [ "${VIBESECURITY_INSTALL_OPENGREP}" = "true" ]; then
+        mkdir -p .vibesecurity-cache
+        if [ ! -x .vibesecurity-cache/opengrep ]; then
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+          ARCH="$(uname -m)"
+          case "${ARCH}" in
+            x86_64) ASSET="opengrep_linux_x86" ;;
+            aarch64|arm64) ASSET="opengrep_linux_aarch64" ;;
+            *) ASSET="" ;;
+          esac
+          if [ -n "${ASSET}" ]; then
+            URL="https://github.com/opengrep/opengrep/releases/download/${VIBESECURITY_OPENGREP_VERSION}/${ASSET}"
+            curl -fsSL --retry 2 --max-time 60 "${URL}" -o .vibesecurity-cache/opengrep \
+              && chmod +x .vibesecurity-cache/opengrep \
+              || echo "Warning: Could not download Opengrep; continuing with built-in AST/SAST rules."
+          fi
+        fi
+      fi
+  script:
+    - |
+      set -eu
+      if [ -x .vibesecurity-cache/opengrep ]; then
+        export OPENGREP_PATH="${PWD}/.vibesecurity-cache/opengrep"
+      fi
+      set -- "${VIBESECURITY_PATH}" \
+        --fail-on "${VIBESECURITY_FAIL_ON}" \
+        --scan-mode "${VIBESECURITY_SCAN_MODE}" \
+        --output "${VIBESECURITY_OUTPUT}" \
+        --sarif "${VIBESECURITY_SARIF}"
+      if [ -n "${VIBESECURITY_EXCLUDE}" ]; then
+        set -- "$@" --exclude "${VIBESECURITY_EXCLUDE}"
+      fi
+      if [ "${VIBESECURITY_CHECK_DEPS}" = "false" ]; then
+        set -- "$@" --no-deps
+      fi
+      python backend/cli.py "$@"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - ${VIBESECURITY_OUTPUT}
+      - ${VIBESECURITY_SARIF}
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH

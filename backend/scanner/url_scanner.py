@@ -291,6 +291,8 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
             technical=f["technical"],
             business=f["business"],
             evidence=f.get("evidence"),
+            fix_available=bool(f.get("fix")),
+            fix_code=f.get("fix"),
         ))
 
     # ── Step 4: Discover endpoints ────────────────────────────────────────────
@@ -326,6 +328,8 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
             technical=f["technical"],
             business=f["business"],
             evidence=f.get("evidence"),
+            fix_available=bool(f.get("fix")),
+            fix_code=f.get("fix"),
         ))
 
     # ── Step 6: RLS test with Supabase anon key ───────────────────────────────
@@ -342,6 +346,8 @@ async def run_url_scan(url: str, active: bool = False, review=None) -> Dict[str,
             technical=f["technical"],
             business=f["business"],
             evidence=f.get("evidence"),
+            fix_available=bool(f.get("fix")),
+            fix_code=f.get("fix"),
         ))
 
     # ── Step 7: Active Network Probing ────────────────────────────────────────

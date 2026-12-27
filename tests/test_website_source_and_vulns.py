@@ -181,8 +181,8 @@ def test_new_vulnerability_scanner_probes():
 
         # Host header, HTTP redirect, reflected XSS
         def handler(req: httpx.Request):
-            if req.headers.get("x-forwarded-host") == "evil-vibeguard-test.com":
-                return httpx.Response(302, headers={"Location": "https://evil-vibeguard-test.com/reset"})
+            if req.headers.get("x-forwarded-host") == "evil-vibesecurity-test.com":
+                return httpx.Response(302, headers={"Location": "https://evil-vibesecurity-test.com/reset"})
             if req.url.scheme == "http":
                 return httpx.Response(200, text="<html>plain http</html>")
             if "q" in req.url.params:
@@ -355,7 +355,7 @@ def test_cross_site_false_positive_hardening():
 
         # SSRF route segment matching, internal IP boundary, and public OIDC discovery severity
         def vuln_handler(req: httpx.Request):
-            if req.url.path == "/__vibeguard_404_test__":
+            if req.url.path == "/__vibesecurity_404_test__":
                 return httpx.Response(404, text="Release v10.0.0.1 engine 1.10.0.0.1 not found")
             if req.url.path == "/.well-known/openid-configuration":
                 return httpx.Response(200, json={"issuer": "https://auth.example.com", "jwks_uri": "https://auth.example.com/jwks"})

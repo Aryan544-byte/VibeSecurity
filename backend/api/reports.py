@@ -54,7 +54,7 @@ def build_pdf(report: ReportRequest) -> bytes:
     normal = styles["Normal"]
 
     story = [
-        Paragraph("VibeSecurity Audit Report", title_style),
+        Paragraph("Vibe Security Audit Report", title_style),
         Paragraph(f"Scan ID: {report.scan_id[:8]}", normal),
         Paragraph(f"Risk Score: {report.risk_score} / 100", normal),
         Spacer(1, 20),

@@ -22,7 +22,7 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 app = FastAPI(
-    title="VibeGuard API",
+    title="Vibe Security API",
     description="Security audit tool for vibe-coded apps",
     version="0.1.0",
 )
@@ -64,7 +64,7 @@ app.include_router(ownership_router, prefix="/api/v1")
 @app.get("/")
 async def root():
     return {
-        "name": "VibeGuard",
+        "name": "Vibe Security",
         "version": "0.1.0",
         "status": "running",
         "docs": "/docs"

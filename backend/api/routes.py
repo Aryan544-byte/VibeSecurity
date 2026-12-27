@@ -105,8 +105,7 @@ async def scan_url(request: Request, payload: ScanRequest):
 async def health_check():
     return {
         "status": "ok",
-        "phase": 1,
-        "message": "VibeGuard scanner is running"
+        "message": "Vibe Security scanner is running"
     }
 
 

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -6,10 +7,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { SparklesCore } from "@/components/ui/sparkles-core";
 import Index from "./pages/Index.tsx";
-import Audit from "./pages/Audit.tsx";
-import Dashboard from "./pages/Dashboard.tsx";
-import Login from "./pages/Login.tsx";
-import Checkout from "./pages/Checkout.tsx";
 import AuthCallback from "./pages/AuthCallback.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import Pricing from "./pages/Pricing.tsx";
@@ -22,17 +19,23 @@ import { StarBackground } from "./components/StarBackground.tsx";
 import { GlobalPushAlert } from "./components/GlobalPushAlert.tsx";
 
 const queryClient = new QueryClient();
+const Audit = lazy(() => import("./pages/Audit"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Login = lazy(() => import("./pages/Login"));
+const Checkout = lazy(() => import("./pages/Checkout"));
+
+function LoadingPage() {
+  return (
+    <div role="status" aria-label="Loading" className="flex min-h-screen items-center justify-center bg-background">
+      <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+    </div>
+  );
+}
 
 // Protected route: redirects to login if not authenticated
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-      </div>
-    );
-  }
+  if (loading) return <LoadingPage />;
   if (!user) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
@@ -40,8 +43,10 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 const App = () => {
   // Enforce HTTPS in production
   if (typeof window !== "undefined" && import.meta.env.PROD) {
-    if (window.location.protocol === "http:") {
-      window.location.href = window.location.href.replace(/^http:/, "https:");
+    const { protocol, hostname, href } = window.location;
+    if (protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
+      window.location.replace(href.replace(/^http:/, "https:"));
+      return null;
     }
   }
 
@@ -76,29 +81,31 @@ const App = () => {
           </div>
 
           <AuthProvider>
-            <Routes>
-              <Route path="/" element={<Index />} />
-              <Route path="/audit" element={<Audit />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/signup" element={<Login />} />
-              <Route path="/checkout" element={<Checkout />} />
-              <Route path="/auth/callback" element={<AuthCallback />} />
-              <Route path="/auth-callback" element={<AuthCallback />} />
-              <Route path="/pricing" element={<Pricing />} />
-              <Route path="/privacy" element={<Privacy />} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route
-                path="/dashboard"
-                element={
-                  <RequireAuth>
-                    <Dashboard />
-                  </RequireAuth>
-                }
-              />
-              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+            <Suspense fallback={<LoadingPage />}>
+              <Routes>
+                <Route path="/" element={<Index />} />
+                <Route path="/audit" element={<Audit />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/signup" element={<Login />} />
+                <Route path="/checkout" element={<Checkout />} />
+                <Route path="/auth/callback" element={<AuthCallback />} />
+                <Route path="/auth-callback" element={<AuthCallback />} />
+                <Route path="/pricing" element={<Pricing />} />
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/terms" element={<Terms />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route
+                  path="/dashboard"
+                  element={
+                    <RequireAuth>
+                      <Dashboard />
+                    </RequireAuth>
+                  }
+                />
+                {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
           </AuthProvider>
         </BrowserRouter>
       </TooltipProvider>

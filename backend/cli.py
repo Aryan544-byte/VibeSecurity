@@ -63,6 +63,10 @@ from scanner.opengrep import (  # noqa: E402
     analyze_files as opengrep_analyze_files,
     superseded as opengrep_superseded,
 )
+from scanner.python_ast_checker import (  # noqa: E402
+    analyze_python_ast,
+    filter_regex_false_positives,
+)
 from scanner.rls_analyzer import analyze_rls_policies  # noqa: E402
 from scanner.schema_analyzer import analyze_schema  # noqa: E402
 from scanner.secret_scanner import scan_for_secrets  # noqa: E402
@@ -172,12 +176,18 @@ def _git_ignored_untracked(root: Path) -> Set[str]:
 
 
 def _git_changed_files(root: Path) -> Optional[List[str]]:
-    """Return changed relative paths in PR or latest commit, or None if unavailable."""
+    """Return changed relative paths for PR CI, unpushed commits, or latest commit."""
     commands = []
     base_ref = os.getenv("GITHUB_BASE_REF", "").strip()
     if base_ref:
         commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", f"origin/{base_ref}...HEAD"])
         commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", f"{base_ref}...HEAD"])
+    # GitLab CI merge request target branch support
+    gl_base = os.getenv("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "").strip()
+    if gl_base:
+        commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", f"origin/{gl_base}...HEAD"])
+    # Local pre-push: scan every file changed across all unpushed commits ahead of upstream
+    commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", "@{u}...HEAD"])
     commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", "HEAD~1..HEAD"])
     commands.append(["git", "-C", str(root), "log", "-1", "--name-only", "--pretty="])
 
@@ -263,7 +273,12 @@ def scan_file(file_path: Path) -> List[Dict[str, Any]]:
     fixture = is_example_or_fixture(file_path)
 
     if suffix in CODE_EXTENSIONS and not fixture:
-        raw_findings.extend(f for f in analyze_api_route(content) if f.get("id") != "api_looks_ok")
+        code_findings = [f for f in analyze_api_route(content) if f.get("id") != "api_looks_ok"]
+        if suffix == ".py":
+            ast_result = analyze_python_ast(content)
+            code_findings = filter_regex_false_positives(code_findings, ast_result)
+            code_findings.extend(ast_result.get("findings", []))
+        raw_findings.extend(code_findings)
 
     if suffix == ".sql" and not fixture:
         raw_findings.extend(f for f in analyze_schema(content) if f.get("id") != "schema_looks_ok")
@@ -318,21 +333,23 @@ def _collect_repo_files(
     changed_only: bool,
 ) -> Tuple[List[Tuple[str, Path]], bool]:
     self_repo = _is_vibesecurity_repo(root)
-    ignored_untracked = _git_ignored_untracked(root)
 
     if changed_only:
         changed = _git_changed_files(root)
         if changed is not None:
+            # Changed files come from git diff (already tracked), so avoid walking
+            # all ignored untracked files (node_modules/venv) to keep pre-push <1s.
             collected: List[Tuple[str, Path]] = []
             for rel in changed:
                 p = root / rel
-                if not p.is_file() or rel in ignored_untracked:
+                if not p.is_file():
                     continue
                 if _is_excluded(rel, p, exclude_set, self_repo):
                     continue
                 collected.append((rel, p))
             return collected, True
 
+    ignored_untracked = _git_ignored_untracked(root)
     collected = []
     for dirpath, dirs, files in os.walk(root):
         rel_dir = _norm_rel(Path(dirpath), root)
@@ -615,12 +632,13 @@ def install_git_hook() -> None:
     hooks_dir.mkdir(parents=True, exist_ok=True)
     pre_push_file = hooks_dir / "pre-push"
     cli_path = Path(__file__).resolve().as_posix()
+    py_exe = Path(sys.executable).resolve().as_posix()
 
     hook_content = (
         "#!/bin/sh\n"
-        "# VibeSecurity automated pre-push security validator\n"
-        "echo \"\\033[96m\\033[1m🛡️  [VibeSecurity]\\033[0m Scanning repository before git push...\"\n"
-        f"python \"{cli_path}\" . --fail-on high\n"
+        "# VibeSecurity automated pre-push security validator (100% local, offline, <1s target)\n"
+        "echo \"\\033[96m\\033[1m🛡️  [VibeSecurity]\\033[0m Scanning changed files before git push...\"\n"
+        f"\"{py_exe}\" \"{cli_path}\" . --changed-only --no-deps --no-opengrep --fail-on high\n"
         "STATUS=$?\n"
         "if [ $STATUS -ne 0 ]; then\n"
         "    echo \"\\033[91m\\033[1m❌ [VibeSecurity] Push aborted! Fix security vulnerabilities before pushing.\\033[0m\"\n"

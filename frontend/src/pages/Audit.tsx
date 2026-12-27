@@ -616,9 +616,9 @@ function saveRecentScan(data: ScanResult, target: string, isGithub: boolean) {
     isGithub,
   };
   try {
-    const previous = JSON.parse(localStorage.getItem("vibeguard_scans_history") || "[]");
+    const previous = JSON.parse(localStorage.getItem("vibesecurity_scans_history") || "[]");
     localStorage.setItem(
-      "vibeguard_scans_history",
+      "vibesecurity_scans_history",
       JSON.stringify([row, ...previous.filter((s: { target: string }) => s.target !== target)]),
     );
   } catch {}

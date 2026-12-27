@@ -1,13 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl =
-  (import.meta.env.VITE_SUPABASE_URL as string) ||
-  "https://odqoobyxovzqzxhevnaq.supabase.co";
-const supabaseAnonKey =
-  (import.meta.env.VITE_SUPABASE_ANON_KEY as string) ||
-  "sb_publishable_RvzfDniw_RHlWszb-Con3w_ujbl6e_M";
+const { VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY } = import.meta.env;
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = VITE_SUPABASE_URL && VITE_SUPABASE_ANON_KEY
+  ? createClient(VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)
+  : null;
 
 // ─── Database Types ───────────────────────────────────────────────────────────
 

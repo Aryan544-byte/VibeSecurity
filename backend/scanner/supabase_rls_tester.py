@@ -132,7 +132,7 @@ async def test_rls_with_anon_key(
                                 f"right now with zero authentication. "
                                 + (
                                     f"This includes sensitive fields: {', '.join(sensitive_cols)}. "
-                                    "This is a serious data breach waiting to happen and a GDPR violation."
+                                    "Carries statutory penalties up to EUR 20M / INR 250 Crore under GDPR / DPDP Act."
                                     if sensitive_cols else
                                     "Enable Row Level Security on this table immediately in your Supabase dashboard."
                                 )
@@ -140,6 +140,11 @@ async def test_rls_with_anon_key(
                             "evidence": (
                                 f"Confirmed: {row_count} rows returned from anonymous request. "
                                 f"Columns visible: {', '.join(sample_keys[:6])}"
+                            ),
+                            "fix": (
+                                f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY;\n'
+                                f'CREATE POLICY "User access" ON "{table}"\n'
+                                "FOR SELECT USING (auth.uid() = user_id);"
                             ),
                         })
 

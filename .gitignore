@@ -15,7 +15,9 @@ env/
 # Environment
 .env
 .env.local
-.env.production
+.env.*
+!.env.example
+*.tsbuildinfo
 
 # IDE
 .vscode/
@@ -53,6 +55,7 @@ coverage.xml
 *.log
 *.tmp
 Postman-Setup.exe
+/VibeSecurity-submission.zip
 
 # Local learning data (can contain scanned code)
 ai/data/

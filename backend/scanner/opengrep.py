@@ -36,6 +36,150 @@ _COVERED_CATEGORIES = {
 }
 _ML_IDS = ("ml_feature_anomaly_eval_usage", "ml_feature_anomaly_exec_usage")
 
+# Dual-layer remediation metadata for every rule in backend/rules/security.yml:
+# (plain-English business impact, drop-in hardened code patch).
+_REMEDIATION_MAP: Dict[str, tuple[str, str]] = {
+    "js-sql-injection": (
+        "Attackers can dump your entire database, bypass login, or wipe user records. "
+        "Breaches carry statutory penalties up to EUR 20M / INR 250 Crore under GDPR / DPDP Act.",
+        "// Use parameterized queries:\n"
+        "await db.query('SELECT * FROM users WHERE id = $1', [req.query.id]);",
+    ),
+    "js-sql-concatenation": (
+        "Dynamic SQL string concatenation lets attackers inject SQL syntax to read or alter private records.",
+        "// Replace concatenation with bound parameters:\n"
+        "await db.query('SELECT * FROM items WHERE name = $1', [name]);",
+    ),
+    "js-command-injection": (
+        "Attackers can run arbitrary shell commands on your server, steal environment secrets, or take over the host.",
+        "// Use execFile with an argument array (no shell):\n"
+        "import { execFile } from 'node:child_process';\n"
+        "execFile('ping', ['-c', '1', host], cb);",
+    ),
+    "js-code-injection": (
+        "Untrusted input executed via eval()/Function() enables full Remote Code Execution (RCE) and total server compromise.",
+        "// Never eval request data; parse structured JSON instead:\n"
+        "const data = JSON.parse(req.body.payload);",
+    ),
+    "js-dom-xss": (
+        "Attackers can inject scripts into visitors' browsers to steal session tokens, cookies, or perform actions as the user.",
+        "// Use textContent for plain text or sanitize HTML with DOMPurify:\n"
+        "element.textContent = userInput;\n"
+        "// Or: element.innerHTML = DOMPurify.sanitize(html);",
+    ),
+    "js-dangerously-set-inner-html": (
+        "Rendering unvalidated HTML lets attackers execute JavaScript inside logged-in users' sessions (XSS) and hijack accounts.",
+        "// Sanitize HTML with DOMPurify before rendering:\n"
+        "import DOMPurify from 'dompurify';\n"
+        "<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />",
+    ),
+    "js-path-traversal": (
+        "Attackers can supply '../../.env' or '../../etc/passwd' to download credentials, database backups, and source code.",
+        "// Strip directory traversal sequences and verify the base directory:\n"
+        "const safeName = path.basename(String(req.query.file));\n"
+        "const full = path.resolve(BASE_DIR, safeName);\n"
+        "if (!full.startsWith(BASE_DIR + path.sep)) return res.sendStatus(403);",
+    ),
+    "js-ssrf": (
+        "Attackers can force your server to access internal services or cloud metadata endpoints and steal IAM credentials.",
+        "// Validate URL scheme and hostname against an explicit allowlist:\n"
+        "const parsed = new URL(req.body.url);\n"
+        "if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(parsed.hostname)) {\n"
+        "  return res.status(400).json({ error: 'Untrusted host' });\n"
+        "}",
+    ),
+    "js-ssrf-cloud-metadata": (
+        "Direct requests to cloud metadata endpoints (169.254.169.254) can leak IAM tokens and compromise your entire cloud account.",
+        "// Remove calls to metadata IPs and enforce strict domain allowlisting:\n"
+        "const ALLOWED_HOSTS = new Set(['api.example.com']);\n"
+        "if (!ALLOWED_HOSTS.has(new URL(target).hostname)) throw new Error('Blocked host');",
+    ),
+    "js-nosql-injection": (
+        "Attackers can send MongoDB operators like {\"$gt\": \"\"} to bypass authentication or dump every user document.",
+        "// Validate strict primitive types with Zod or sanitize query objects:\n"
+        "import { z } from 'zod';\n"
+        "const { email, password } = z.object({ email: z.string().email(), password: z.string() }).parse(req.body);\n"
+        "const user = await User.findOne({ email });",
+    ),
+    "js-open-redirect": (
+        "Attackers can craft trusted links on your domain that redirect victims to phishing sites and steal credentials.",
+        "// Allow only relative paths or explicitly allowlisted targets:\n"
+        "const next = String(req.query.next || '/');\n"
+        "res.redirect(ALLOWED_PATHS.has(next) ? next : '/');",
+    ),
+    "js-jwt-not-verified": (
+        "Skipping JWT signature checks lets anyone forge an admin token and access any customer account without a password.",
+        "// Verify signature and pin allowed algorithms:\n"
+        "const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });",
+    ),
+    "js-weak-password-hash": (
+        "MD5 and SHA-1 hashes can be cracked in seconds if your database leaks, exposing every user's password.",
+        "// Use a slow, salted password hash (bcrypt or argon2):\n"
+        "const hash = await bcrypt.hash(password, 12);",
+    ),
+    "js-tls-disabled": (
+        "Disabling certificate verification exposes API calls, tokens, and customer data to interception (MITM attacks).",
+        "// Re-enable TLS certificate validation (remove rejectUnauthorized: false).",
+    ),
+    "py-sql-built-from-strings": (
+        "Attackers can bypass login, exfiltrate all database records, or delete tables. "
+        "Data breaches risk fines up to EUR 20M / INR 250 Crore under GDPR / DPDP Act.",
+        "# Pass query values as bound parameters:\n"
+        "cursor.execute('SELECT * FROM users WHERE name = %s', (name,))",
+    ),
+    "py-command-injection": (
+        "Attackers can execute arbitrary shell commands on your production server, steal secrets, and take over the machine.",
+        "# Pass an argument list with shell=False:\n"
+        "import subprocess\n"
+        "subprocess.run(['tar', 'czf', 'backup.tgz', '--', name], check=True)",
+    ),
+    "py-code-injection": (
+        "Executing request data via eval()/exec() grants attackers full Remote Code Execution on your backend.",
+        "# Use ast.literal_eval() for literals or json.loads() for structured data:\n"
+        "import ast\n"
+        "value = ast.literal_eval(request.args['value'])",
+    ),
+    "py-unsafe-deserialization": (
+        "Deserializing untrusted pickle/marshal/YAML payloads lets attackers run arbitrary code during parsing.",
+        "# Use JSON or yaml.safe_load() instead:\n"
+        "import yaml\n"
+        "data = yaml.safe_load(raw_payload)",
+    ),
+    "py-path-traversal": (
+        "Attackers can read sensitive server files such as .env secrets, backups, or private keys using '../' sequences.",
+        "# Sanitize filenames with os.path.basename / secure_filename and verify BASE_DIR:\n"
+        "safe = os.path.basename(filename)\n"
+        "full = os.path.realpath(os.path.join(BASE_DIR, safe))\n"
+        "assert full.startswith(os.path.realpath(BASE_DIR) + os.sep)",
+    ),
+    "py-ssrf": (
+        "Attackers can abuse your backend to scan internal networks or steal cloud metadata credentials.",
+        "# Allow only HTTPS URLs matching an explicit hostname allowlist:\n"
+        "parsed = urlparse(url)\n"
+        "if parsed.scheme != 'https' or parsed.hostname not in ALLOWED_HOSTS:\n"
+        "    raise ValueError('Untrusted URL')",
+    ),
+    "py-ssrf-cloud-metadata": (
+        "Requests to cloud metadata endpoints (169.254.169.254) can leak IAM keys and compromise your cloud environment.",
+        "# Remove metadata IP calls and validate target hostnames against an allowlist.",
+    ),
+    "py-tls-disabled": (
+        "Turning off TLS verification lets attackers on the same network intercept credentials and modify API responses.",
+        "# Remove verify=False so HTTPS certificates are properly verified:\n"
+        "requests.get('https://api.example.com', timeout=10)",
+    ),
+    "js-llm-output-to-sink": (
+        "Prompt injection can steer an LLM into emitting malicious code, SQL, or HTML that executes directly on your app.",
+        "// Validate LLM output against a strict Zod schema and never pass it to eval/SQL/innerHTML:\n"
+        "const parsed = MySchema.parse(JSON.parse(response.choices[0].message.content));",
+    ),
+    "py-llm-output-to-sink": (
+        "Prompt injection can trick an LLM into generating executable code, shell commands, or SQL run with server privileges.",
+        "# Parse LLM output strictly as JSON/Pydantic and reject eval/exec/shell sinks:\n"
+        "data = MyModel.model_validate_json(response.choices[0].message.content)",
+    ),
+}
+
 
 def superseded(finding: Dict[str, Any]) -> bool:
     """Whether the analyser covers what this older finding claims."""
@@ -114,15 +258,22 @@ def analyze_files(files: Dict[str, str]) -> Dict[str, Any]:
         extra = item.get("extra", {})
         meta = extra.get("metadata", {})
         lines = wanted[path].splitlines()
+        business, fix = _REMEDIATION_MAP.get(
+            rule,
+            ("Found by AST/taint code analysis; review the highlighted data flow before shipping.", None),
+        )
         findings.append({
             "id": f"{rule}:{path}:{line}",
             "name": meta.get("title", rule),
             "severity": meta.get("severity", "medium"),
             "category": meta.get("cwe", "Code Analysis"),
+            "cwe": meta.get("cwe"),
             "technical": extra.get("message", ""),
-            "business": "Found by following the code structure, not just matching text.",
+            "business": business,
             "evidence": f"{path}:{line}: {lines[line - 1].strip()[:200] if 0 < line <= len(lines) else ''}",
             "file": path,
+            "line": line,
+            "fix": fix,
         })
     # Files the analyser could not read keep the older findings
     unread = {names.get(Path(str(e.get("path", ""))).name) for e in report.get("errors", [])}

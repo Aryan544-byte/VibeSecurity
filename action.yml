@@ -1,4 +1,4 @@
-name: 'VibeSecurity AI Code Security Validator'
+name: 'Vibe Security AI Code Security Validator'
 description: 'Automated CI/CD security validation: SAST, Opengrep taint analysis, secrets, Supabase/Firebase rules, CI/Docker/config hardening, and OSV + CISA KEV dependencies.'
 author: 'Aryan544-byte'
 branding:
@@ -21,11 +21,11 @@ inputs:
   output:
     description: 'Path to export JSON scan results'
     required: false
-    default: 'vibeguard-report.json'
+    default: 'vibesecurity-report.json'
   sarif:
     description: 'Path to export SARIF 2.1.0 scan results'
     required: false
-    default: 'vibeguard.sarif'
+    default: 'vibesecurity.sarif'
   exclude:
     description: 'Comma-separated folders, filenames, or relative paths to ignore'
     required: false

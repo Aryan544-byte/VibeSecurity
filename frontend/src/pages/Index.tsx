@@ -250,7 +250,7 @@ const Index = () => {
         </div>
       </section>
 
-      {/* WHAT VIBEGUARD SCANS FOR */}
+      {/* WHAT VIBE SECURITY SCANS FOR */}
       <section className="bg-[#060A0E]/95 py-24 relative z-10">
         <div className="container mx-auto px-6">
           <div className="mb-16 text-center">

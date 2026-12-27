@@ -424,3 +424,54 @@ rules:
               - pattern: os.system($X)
               - pattern: $DB.execute($X, ...)
           - focus-metavariable: $X
+
+  # ------------------------------------------------------------ Additional Section 4 Coverage
+  - id: js-dangerously-set-inner-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: dangerouslySetInnerHTML renders raw HTML. Sanitize with DOMPurify before rendering.
+    metadata: {title: Unsanitized dangerouslySetInnerHTML, cwe: CWE-79, severity: high}
+    patterns:
+      - pattern: "<$TAG ... dangerouslySetInnerHTML={{ __html: $HTML }} ... />"
+      - pattern-not: "<$TAG ... dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(...) }} ... />"
+      - pattern-not: "<$TAG ... dangerouslySetInnerHTML={{ __html: \"...\" }} ... />"
+
+  - id: js-nosql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Unvalidated request body/query passed into MongoDB query allows operator injection ($gt, $ne).
+    metadata: {title: NoSQL operator injection, cwe: CWE-943, severity: critical}
+    pattern-either:
+      - pattern: $MODEL.find($REQ.body)
+      - pattern: $MODEL.findOne($REQ.body)
+      - pattern: $MODEL.find($REQ.query)
+      - pattern: $MODEL.findOne($REQ.query)
+      - pattern: "$MODEL.findOne({ ..., password: $REQ.body.password, ... })"
+
+  - id: js-ssrf-cloud-metadata
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Outgoing HTTP request targets a cloud instance metadata address (169.254.169.254).
+    metadata: {title: SSRF to cloud metadata endpoint, cwe: CWE-918, severity: critical}
+    patterns:
+      - pattern-either:
+          - pattern: fetch($URL, ...)
+          - pattern: axios.get($URL, ...)
+          - pattern: axios($URL, ...)
+      - metavariable-regex:
+          metavariable: $URL
+          regex: "(?i).*(169\\.254\\.169\\.254|metadata\\.google\\.internal).*"
+
+  - id: py-ssrf-cloud-metadata
+    languages: [python]
+    severity: ERROR
+    message: Outgoing HTTP request targets a cloud instance metadata address (169.254.169.254).
+    metadata: {title: SSRF to cloud metadata endpoint, cwe: CWE-918, severity: critical}
+    patterns:
+      - pattern-either:
+          - pattern: requests.$F($URL, ...)
+          - pattern: httpx.$F($URL, ...)
+          - pattern: urllib.request.urlopen($URL, ...)
+      - metavariable-regex:
+          metavariable: $URL
+          regex: "(?i).*(169\\.254\\.169\\.254|metadata\\.google\\.internal).*"
