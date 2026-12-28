@@ -30,20 +30,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/vibesecurity-opengrep
-          key: vibesecurity-opengrep-v2.0.0-${{ runner.os }}-${{ runner.arch }}
+          key: vibesecurity-opengrep-verified-v2.0.0-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Opengrep Engine
-        if: steps.opengrep-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          mkdir -p "${{ runner.temp }}/vibesecurity-opengrep"
-          URL="https://github.com/opengrep/opengrep/releases/download/v2.0.0/opengrep_linux_x86"
-          if curl -fsSL --retry 2 --max-time 60 "$URL" -o "${{ runner.temp }}/vibesecurity-opengrep/opengrep"; then
-            chmod +x "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
-          else
-            echo "::warning::Could not download Opengrep; required source analysis may fail."
-            rm -f "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
-          fi
+      - name: Install and verify Opengrep
+        run: bash backend/install_opengrep.sh "${{ runner.temp }}/vibesecurity-opengrep"
 
       - name: Run VibeSecurity CI/CD Scanner
         env:
