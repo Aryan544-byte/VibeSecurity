@@ -1,3 +1,5 @@
+import { checkoutSelection } from "@/lib/checkout";
+import { z } from "zod";
 import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Mail, Lock, Github, Sparkles } from "lucide-react";
@@ -15,8 +17,9 @@ export default function Login() {
   const location = useLocation();
   const [params] = useSearchParams();
 
-  const plan = params.get("plan") ?? "";
-  const period = params.get("period") ?? "monthly";
+  const selection = checkoutSelection(params.get("plan"), params.get("period"));
+  const plan = selection?.plan;
+  const period = selection?.period ?? "monthly";
 
   const [mode, setMode] = useState<"signin" | "signup">(
     location.pathname === "/signup" || params.get("mode") === "signup" ? "signup" : "signin"
@@ -52,7 +55,7 @@ export default function Login() {
     setLoading(true);
     setAuthError(null);
     try {
-      await signInWithEmail(email, password);
+      await signInWithEmail(z.email().parse(email.trim()), password);
       toast.success("Welcome back!");
       afterAuth();
     } catch (err) {
@@ -106,7 +109,7 @@ export default function Login() {
                 setLoading(true);
                 setAuthError(null);
                 try {
-                  await signUpWithEmail(data.email, data.password);
+                  await signUpWithEmail(z.email().parse(data.email.trim()), data.password);
                   toast.success("Account created! Check your email to confirm.");
                   afterAuth();
                 } catch (err) {

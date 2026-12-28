@@ -16,7 +16,6 @@ import {
   ToggleRight,
   ArrowRight,
   Mouse,
-  LogIn
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { Footer } from "@/components/Footer";
@@ -147,15 +146,9 @@ const Index = () => {
             >
               Start Your First Scan →
             </NeonEdgeButton>
-            {!user && (
-              <Link
-                to="/login"
-                className="flex h-12 items-center justify-center gap-2 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-8 text-sm font-bold text-white backdrop-blur-md transition-all duration-300 hover:bg-emerald-500/25 hover:border-emerald-400 hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(0,214,143,0.3)] cursor-pointer"
-              >
-                <LogIn className="h-4 w-4 text-emerald-400" />
-                <span>Log In / Sign In →</span>
-              </Link>
-            )}
+            <Link to="/audit?example=1" className="rounded-full border border-emerald-400/40 px-6 py-3 font-semibold text-emerald-300 hover:bg-emerald-400/10">
+              Try the repair demo
+            </Link>
           </div>
           {!user && (
             <p className="mt-4 text-sm text-[#8B8BA7]">
@@ -373,7 +366,7 @@ const Index = () => {
             className="text-4xl font-bold sm:text-5xl text-white"
           />
           <p className="mt-6 text-lg text-muted-foreground">
-            Run your first scan in under 60 seconds. No setup required.
+            Try a sample repair without an account.
           </p>
           <div className="mt-10 flex justify-center">
             <NeonEdgeButton

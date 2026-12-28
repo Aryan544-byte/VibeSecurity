@@ -350,23 +350,29 @@ def evaluate_cases(cases: Iterable[BenchmarkCase], use_opengrep: bool = False) -
 
 
 def measure_local_hook_perf(iterations: int = 3) -> Dict[str, object]:
-    """Measure end-to-end local pre-push CLI execution time (--changed-only --no-deps --no-opengrep)."""
+    """Exercise the hook entry point with a real outgoing revision, never push."""
     cli = str(ROOT / "backend" / "cli.py")
+    base, head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD^", "HEAD"], cwd=ROOT, text=True
+    ).splitlines()
     timings_ms: List[float] = []
     for _ in range(iterations):
         start = time.monotonic()
-        subprocess.run(
-            [sys.executable, cli, str(ROOT), "--changed-only", "--no-deps", "--no-opengrep", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=30,
+        run = subprocess.run(
+            [sys.executable, cli, str(ROOT), "--pre-push", "--offline"],
+            input=f"refs/heads/main {head} refs/heads/main {base}\n",
+            capture_output=True, text=True, timeout=30, check=True,
         )
+        if "current files" not in run.stdout:
+            raise RuntimeError("Hook produced no coverage summary")
         timings_ms.append(round((time.monotonic() - start) * 1000, 1))
     avg_ms = round(sum(timings_ms) / len(timings_ms), 1)
     min_ms = min(timings_ms)
     return {
         "iterations": iterations,
         "timings_ms": timings_ms,
+        "revision": head,
+        "coverage": run.stdout.splitlines()[0],
         "min_ms": min_ms,
         "avg_ms": avg_ms,
         "target_ms": 1000.0,

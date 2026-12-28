@@ -23,7 +23,7 @@ async def probe_rate_limits(
 ) -> List[Dict[str, Any]]:
     """
     Fire rapid requests at discovered endpoints.
-    If all requests return 200, there is no rate limiting.
+    A limited observation cannot rule out upstream quotas.
     """
     findings = []
 
@@ -48,7 +48,7 @@ async def probe_rate_limits(
         if result["is_unprotected"]:
             findings.append({
                 "id": f"no_rate_limit_{url[-20:].replace('/', '_')}",
-                "name": f"Financial DoS (FDoS) Risk: No Rate Limiting on {_short_url(url)}",
+                "name": f"No throttling observed during sampling on {_short_url(url)}",
                 "severity": "high",
                 "category": "Financial Denial of Service",
                 "technical": (
@@ -57,10 +57,8 @@ async def probe_rate_limits(
                     f"No 429 Too Many Requests detected."
                 ),
                 "business": (
-                    f"Anyone can call {_short_url(url)} unlimited times per second with no restriction. "
-                    "If this endpoint calls an AI service or payment processor, "
-                    "a single attacker running a script overnight can generate a massive bill. "
-                    "Real cases have reached $50,000 in a single night."
+                    "If each request incurs a cost, review quotas and spending limits. "
+                    "This short sample cannot establish whether other rate limits apply."
                 ),
                 "evidence": (
                     f"{result['success_count']}/{PROBE_COUNT} requests returned 200 OK. "
@@ -158,7 +156,7 @@ async def probe_auth_rate_limit(base_url: str) -> List[Dict[str, Any]]:
             if 429 not in statuses:
                 findings.append({
                     "id": f"no_rate_limit_auth_{path.strip('/').replace('/', '_')}",
-                    "name": f"No Rate Limiting on Authentication Endpoint {path}",
+                    "name": f"No throttling observed in authentication sample for {path}",
                     "severity": "high",
                     "category": "Brute Force / Credential Stuffing",
                     "technical": (
@@ -166,10 +164,8 @@ async def probe_auth_rate_limit(base_url: str) -> List[Dict[str, Any]]:
                         f"response. Status codes seen: {statuses}."
                     ),
                     "business": (
-                        "An attacker can try thousands of passwords per minute against real accounts "
-                        "(credential stuffing), or repeatedly trigger password-reset emails to flood a "
-                        "user's inbox, with nothing to slow them down. Add rate limiting per IP address "
-                        "and per account on this endpoint."
+                        "Review account abuse controls. This sample does not exclude higher thresholds, "
+                        "delayed responses or limits enforced elsewhere."
                     ),
                     "evidence": f"{len(statuses)} requests sent, status codes: {statuses}",
                     "fix": (

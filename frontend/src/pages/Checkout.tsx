@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { checkoutFromQuery, checkoutDestination } from "@/lib/checkout";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Shield,
@@ -43,14 +44,14 @@ const PLANS = {
 };
 
 export default function Checkout() {
-  const { user, profile, isPro } = useAuth();
+  const { user, profile, isPro, loading } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
 
-  const planKey = (params.get("plan") ?? "pro") as "pro" | "enterprise";
-  const period = (params.get("period") ?? "monthly") as "monthly" | "1week";
-
-  const plan = PLANS[planKey] ?? PLANS.pro;
+  const selection = useMemo(() => checkoutFromQuery(params), [params]);
+  const planKey = selection?.plan ?? "pro";
+  const period = selection?.period ?? "monthly";
+  const plan = PLANS[planKey];
   const price = period === "1week" ? plan.oneWeek : plan.monthly;
   const periodLabel = period === "1week" ? "for 1 week" : "/ month";
 
@@ -58,10 +59,12 @@ export default function Checkout() {
 
   // Redirect unauthenticated users to login
   useEffect(() => {
-    if (!user) {
+    if (!selection) {
+      navigate("/pricing", { replace: true });
+    } else if (!loading && !user) {
       navigate(`/login?plan=${planKey}&period=${period}`);
     }
-  }, [user, navigate, planKey, period]);
+  }, [user, navigate, planKey, period, loading, selection]);
 
   // If already Pro/Enterprise redirect to dashboard
   useEffect(() => {
@@ -84,7 +87,7 @@ export default function Checkout() {
       });
       if (!res.ok) throw new Error("Checkout failed");
       const { url } = await res.json();
-      window.location.href = url;
+      window.location.href = checkoutDestination(url);
     } catch (err) {
       toast.error("Failed to initialize checkout");
     } finally {
@@ -92,7 +95,7 @@ export default function Checkout() {
     }
   };
 
-  if (!user) return null;
+  if (!user || !selection || loading) return null;
 
   return (
     <div className="relative min-h-screen bg-background flex items-center justify-center px-4">

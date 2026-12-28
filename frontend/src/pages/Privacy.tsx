@@ -29,7 +29,7 @@ export default function Privacy() {
               <li><strong className="text-white">Account Information:</strong> Your name, email address, and authentication credentials when you create an account.</li>
               <li><strong className="text-white">Scan Data:</strong> URLs you submit for scanning, scan results, and vulnerability findings. This data is processed to generate your security reports.</li>
               <li><strong className="text-white">Usage Data:</strong> Information about how you interact with our platform, including pages visited, features used, and scan frequency.</li>
-              <li><strong className="text-white">Payment Information:</strong> Billing details processed securely through Stripe. We do not store full credit card numbers on our servers.</li>
+              <li><strong className="text-white">Payment Information:</strong> Billing details processed securely through Lemon Squeezy. We do not store full credit card numbers on our servers.</li>
             </ul>
           </section>
 
@@ -49,14 +49,11 @@ export default function Privacy() {
           <section>
             <h2 className="text-xl font-bold text-white mb-4">3. Data Storage and Security</h2>
             <p className="mb-4">
-              We implement industry-standard security measures to protect your data:
+              The web app sends submitted snippets, repository names and URLs to the configured API. Optional AI review sends redacted excerpts to Groq. Redaction may miss sensitive data. Avoid pasting secrets.
             </p>
-            <ul className="list-disc pl-5 space-y-3">
-              <li>All data is encrypted in transit using TLS 1.3 and at rest using AES-256 encryption.</li>
-              <li>Scan results are stored in isolated databases with strict access controls.</li>
-              <li>We conduct regular security audits and penetration testing on our own infrastructure.</li>
-              <li>Authentication credentials are hashed using bcrypt with appropriate salting.</li>
-            </ul>
+            <p>
+              The offline CLI skips remote dependency lookups, external engines and dashboard delivery. The profile exercise and JUnit comparison process their inputs in your browser. Downloaded reports may contain sensitive information.
+            </p>
           </section>
 
           <section>
@@ -69,7 +66,7 @@ export default function Privacy() {
           <section>
             <h2 className="text-xl font-bold text-white mb-4">5. Third-Party Services</h2>
             <p>
-              VibeSecurity uses the following third-party services that may process limited data: Stripe for payment processing, Supabase for database and authentication infrastructure, and Vercel for application hosting. Each third-party provider maintains its own privacy policy and security practices. We do not sell your personal data to third parties.
+              VibeSecurity uses the following third-party services that may process limited data: Lemon Squeezy for payment processing, Supabase for database and authentication infrastructure, and Vercel for application hosting. Each third-party provider maintains its own privacy policy and security practices. We do not sell your personal data to third parties.
             </p>
           </section>
 

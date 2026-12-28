@@ -41,7 +41,7 @@ jobs:
           if curl -fsSL --retry 2 --max-time 60 "$URL" -o "${{ runner.temp }}/vibesecurity-opengrep/opengrep"; then
             chmod +x "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
           else
-            echo "::warning::Could not download Opengrep; continuing with built-in rules."
+            echo "::warning::Could not download Opengrep; required source analysis may fail."
             rm -f "${{ runner.temp }}/vibesecurity-opengrep/opengrep"
           fi
 
@@ -54,7 +54,7 @@ jobs:
           if [ -x "${{ runner.temp }}/vibesecurity-opengrep/opengrep" ]; then
             export OPENGREP_PATH="${{ runner.temp }}/vibesecurity-opengrep/opengrep"
           fi
-          python backend/cli.py . --fail-on high --changed-only --exclude ai,backend/scanner,tests,benchmarks,codeSamples.ts --output security-report.json --sarif vibesecurity.sarif
+          python backend/cli.py . --fail-on high --changed-only --require-opengrep --exclude ai,backend/scanner,tests,benchmarks,codeSamples.ts --output security-report.json --sarif vibesecurity.sarif
 
       - name: Upload Security Report Artifact
         if: always()

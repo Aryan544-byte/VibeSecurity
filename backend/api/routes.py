@@ -17,6 +17,7 @@ from scanner.rls_analyzer import analyze_rls_policies
 from scanner.firebase_analyzer import analyze_firebase_rules
 from scanner.schema_analyzer import analyze_schema
 from scanner.code_analyzer import analyze_api_route
+from scanner.python_ast_checker import analyze_python_ast
 from scanner.env_analyzer import analyze_env_names
 from scanner.ai_analyzer import (
     analyze_finding_with_ai,
@@ -135,6 +136,7 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         findings = analyze_schema(payload.schema_sql)
         all_findings.extend(findings)
 
+    deep_status = None
     if payload.api_route_code:
         findings = analyze_api_route(payload.api_route_code)
 
@@ -142,10 +144,18 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         deep = await asyncio.to_thread(
             analyze_files, {"snippet.ts": payload.api_route_code, "snippet.py": payload.api_route_code})
         analyser_read_code = deep["status"] == "ok" and is_supported_code(payload.api_route_code)
+        deep_status = deep["status"]
+        if deep_status == "ok" and (not analyser_read_code or not deep.get("analysed")):
+            deep_status = "unavailable"
         if analyser_read_code:
             findings = [f for f in findings if not superseded(f)]
         all_findings.extend(findings)
         all_findings.extend(deep["findings"])
+        # Keep local secure-default policy feedback consistent with the CLI.
+        python_result = analyze_python_ast(payload.api_route_code)
+        for item in python_result["findings"]:
+            if item["id"] in {"py_cookie_secure", "py_legacy_digest", "py_token_rng"}:
+                all_findings.append({**item, "evidence": f"Python line {item['line']}"})
 
     if payload.env_var_names:
         findings = analyze_env_names(payload.env_var_names)
@@ -214,6 +224,8 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         review = await run_ai_review(request, files, flagged)
         all_findings.extend(review["findings"])
 
+    # Success messages are UI hints, never findings or risk points.
+    all_findings = [item for item in all_findings if not str(item.get("id", "")).endswith("_looks_ok")]
     all_findings, fp_meta = await verify_suspected_findings(
         all_findings,
         code_sources={"code": payload.api_route_code or combined_code} if (payload.api_route_code or combined_code) else None,
@@ -254,6 +266,7 @@ async def scan_code(request: Request, payload: CodeScanRequest):
         "js_bundles_scanned": 0,
         "endpoints_discovered": 0,
         "ai_review": review["status"] if review else None,
+        "deep_analysis": deep_status,
         "code_model": model["status"] if model else None,
         "ai_fp_filtered": fp_meta.get("suppressed", 0) + fp_meta.get("downgraded", 0),
     }

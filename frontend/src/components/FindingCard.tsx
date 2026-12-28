@@ -1,3 +1,4 @@
+import { RepairRequest } from "./ReleaseReview";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Sparkles, AlertTriangle, Lock } from "lucide-react";
@@ -86,6 +87,7 @@ export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardPr
             </section>
           </div>
 
+          <RepairRequest finding={finding} />
           {finding.fix_available && finding.fix_code && (
             <div>
               {!showFix ? (
@@ -93,7 +95,7 @@ export function FindingCard({ finding, isPro = false, index = 0 }: FindingCardPr
                   onClick={() => setShowFix(true)}
                   className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-5 py-2 text-sm font-semibold text-primary-glow transition-all hover:bg-primary/20 hover:shadow-glow-sm cursor-pointer"
                 >
-                  <Sparkles className="h-4 w-4" /> View AI Fix
+                  <Sparkles className="h-4 w-4" /> View suggested fix
                 </button>
               ) : (
                 <div className="relative">

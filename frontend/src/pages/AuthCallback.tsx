@@ -1,3 +1,4 @@
+import { checkoutSelection } from "@/lib/checkout";
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
@@ -28,10 +29,11 @@ export default function AuthCallback() {
         // Check if they were upgrading a plan
         const pendingPlan = sessionStorage.getItem("pending_plan");
         const pendingPeriod = sessionStorage.getItem("pending_period") ?? "monthly";
-        if (pendingPlan) {
-          sessionStorage.removeItem("pending_plan");
-          sessionStorage.removeItem("pending_period");
-          navigate(`/checkout?plan=${pendingPlan}&period=${pendingPeriod}`, { replace: true });
+        const selection = checkoutSelection(pendingPlan, pendingPeriod);
+        sessionStorage.removeItem("pending_plan");
+        sessionStorage.removeItem("pending_period");
+        if (selection) {
+          navigate(`/checkout?plan=${selection.plan}&period=${selection.period}`, { replace: true });
         } else {
           navigate("/dashboard", { replace: true });
         }

@@ -10,7 +10,7 @@ interface RiskGaugeProps {
 }
 
 const levelMeta: Record<RiskLevel, { label: string; color: string }> = {
-  clean: { label: "CLEAN", color: "hsl(var(--severity-safe))" },
+  clean: { label: "NO FINDINGS", color: "hsl(var(--severity-safe))" },
   low: { label: "LOW", color: "hsl(var(--severity-low))" },
   medium: { label: "MEDIUM", color: "hsl(var(--severity-medium))" },
   high: { label: "HIGH", color: "hsl(var(--severity-high))" },

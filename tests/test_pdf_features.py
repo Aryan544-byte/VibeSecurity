@@ -181,7 +181,9 @@ def test_rls_tester_and_rate_prober_include_hardened_fixes(monkeypatch):
     rls_findings = asyncio.run(run_rls_table_probe("https://proj.supabase.co", "anon", ["profiles"]))
     assert len(rls_findings) == 1
     assert 'ALTER TABLE "profiles" ENABLE ROW LEVEL SECURITY;' in rls_findings[0]["fix"]
-    assert "GDPR" in rls_findings[0]["business"] and "DPDP" in rls_findings[0]["business"]
+    assert "Anonymous read observed" in rls_findings[0]["name"]
+    assert "cannot establish" in rls_findings[0]["business"]
+    assert "250 Crore" not in rls_findings[0]["business"]
 
     formatted = _format_finding(
         id=rls_findings[0]["id"],
@@ -227,9 +229,8 @@ def test_install_git_hook_is_local_offline_and_changed_only(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
     vibe_cli.install_git_hook()
     hook = (tmp_path / ".git" / "hooks" / "pre-push").read_text(encoding="utf-8")
-    assert "--changed-only" in hook
-    assert "--no-deps" in hook
-    assert "--no-opengrep" in hook
+    assert "--pre-push" in hook and "--offline" in hook
+    assert b"\r" not in (tmp_path / ".git" / "hooks" / "pre-push").read_bytes()
     assert "--fail-on high" in hook
     assert Path(sys.executable).resolve().as_posix() in hook
 

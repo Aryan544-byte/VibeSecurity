@@ -193,11 +193,8 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
                 "No rateLimit, redis, upstash, or 429 handling found."
             ),
             "business": (
-                "A single attacker can call this endpoint in a loop all night. "
-                "Every call costs you money. "
-                "Real vibe-coded apps have received $50,000 AI bills from a single attack. "
-                "Add server-side rate limiting immediately — "
-                "Upstash Redis is free and takes 10 minutes to add."
+                "Paid requests may increase costs. Check for quotas at the gateway, "
+                "provider and application before assuming limits are missing."
             ),
             "evidence": "AI call found, no rate limiting pattern detected",
             "fix": (
@@ -311,7 +308,7 @@ def analyze_api_route(code: str) -> List[Dict[str, Any]]:
     ))
 
     validation_patterns = [
-        r'zod', r'yup', r'joi', r'z\.object',
+        r'zod', r'yup', r'joi', r'z\.object', r'\.model_validate_json\(\s*body\s*\)',
         r'z\.string', r'\.parse\(', r'\.validate\(',
         r'typeof.*===', r'if\s*\(.*length',
     ]

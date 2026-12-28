@@ -3,5 +3,6 @@
 /.github/       @Aryan544-byte
 /action.yml     @Aryan544-byte
 /backend/cli.py @Aryan544-byte
+/backend/git_scope.py @Aryan544-byte
 /backend/scanner/ @Aryan544-byte
 /backend/rules/ @Aryan544-byte

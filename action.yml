@@ -34,6 +34,10 @@ inputs:
     description: 'Query OSV.dev and CISA KEV for vulnerable dependencies (true/false)'
     required: false
     default: 'true'
+  require-opengrep:
+    description: "Fail when required source analysis is incomplete"
+    required: false
+    default: "false"
   install-opengrep:
     description: 'Download and cache Opengrep v2.0.0 for intrafile AST/taint analysis (true/false)'
     required: false
@@ -97,6 +101,7 @@ runs:
         VS_OUTPUT: ${{ inputs.output }}
         VS_SARIF: ${{ inputs.sarif }}
         VS_EXCLUDE: ${{ inputs.exclude }}
+        VS_REQUIRE_OPENGREP: ${{ inputs.require-opengrep }}
         VS_CHECK_DEPS: ${{ inputs.check-dependencies }}
       run: |
         ARGS=("$VS_PATH" "--fail-on" "$VS_FAIL_ON" "--scan-mode" "$VS_SCAN_MODE")
@@ -108,6 +113,9 @@ runs:
         fi
         if [ -n "$VS_EXCLUDE" ]; then
           ARGS+=("--exclude" "$VS_EXCLUDE")
+        fi
+        if [ "$VS_REQUIRE_OPENGREP" = "true" ]; then
+          ARGS+=("--require-opengrep")
         fi
         if [ "$VS_CHECK_DEPS" = "false" ]; then
           ARGS+=("--no-deps")

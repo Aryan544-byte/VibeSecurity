@@ -10,7 +10,7 @@ SECRET_PATTERNS = [
         "severity": "critical",
         "category": "Exposed API Key",
         "technical": "OpenAI secret key found in public JS bundle. Pattern: sk-***",
-        "business": "Anyone can steal this key and run AI requests billed to your account. Real attacks have generated $50,000+ bills overnight. Rotate this key immediately at platform.openai.com.",
+        "business": "If active, an exposed key may allow unauthorized usage billed to your account. Rotate this key immediately at platform.openai.com.",
     },
     {
         "id": "openai_project_key",
@@ -395,6 +395,9 @@ def _generic_secrets(content: str, source_file: str, already: set) -> List[Dict[
         return []
     for m in _GENERIC_ASSIGNMENT.finditer(content):
         value = m.group("value")
+        # Supabase's client key is public. Private keys have a separate provider rule.
+        if re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{31}", value):
+            continue
         if _NOT_A_SECRET_VALUE.search(value) or _looks_fake(value):
             continue
         if not (re.search(r"\d", value) and re.search(r"[A-Za-z]", value)) or _entropy(value) < 3.6:
