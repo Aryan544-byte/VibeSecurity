@@ -395,6 +395,9 @@ def _generic_secrets(content: str, source_file: str, already: set) -> List[Dict[
         return []
     for m in _GENERIC_ASSIGNMENT.finditer(content):
         value = m.group("value")
+        # Supabase's client key is public. Private keys have a separate provider rule.
+        if re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{31}", value):
+            continue
         if _NOT_A_SECRET_VALUE.search(value) or _looks_fake(value):
             continue
         if not (re.search(r"\d", value) and re.search(r"[A-Za-z]", value)) or _entropy(value) < 3.6:

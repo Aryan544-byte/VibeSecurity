@@ -99,7 +99,7 @@ For a hosted frontend, set `VITE_API_URL` to the HTTPS API origin and provide th
 Run these from the repository root.
 
 ```powershell
-# Backend tests (282 tests)
+# Backend tests (283 tests)
 backend\venv\Scripts\python -m pytest tests -q
 
 # Optional end-to-end test with the real local API and a temporary frontend build

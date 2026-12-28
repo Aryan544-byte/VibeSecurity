@@ -52,3 +52,17 @@ def test_payment_webhook_rejects_malformed_and_wrong_variants(monkeypatch):
         signature = hmac.new(b"fixture", body, hashlib.sha256).hexdigest()
         res = client.post("/api/v1/payments/webhook", content=body, headers={"x-signature": signature})
         assert res.status_code == 400
+
+
+
+def test_publishable_client_key_does_not_hide_secrets():
+    from scanner.secret_scanner import scan_for_secrets
+
+    suffix = "8Af0gB4cD6eF9Gh1iJ2kL3mN5oP7qRs"
+    public = f'apikey = "sb_publishable_{suffix}"'
+    private = f'apikey = "sb_secret_{suffix}"'
+    generic = f'apikey = "{suffix}"'
+    assert not scan_for_secrets(public, "client.py")
+    ids = {item["pattern_id"] for item in scan_for_secrets(
+        "\n".join([public, private, generic]), "client.py")}
+    assert {"supabase_secret_key", "generic_hardcoded_secret"} <= ids
