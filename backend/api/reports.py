@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, KeepTogether
 
 from api.auth import get_user_plan, require_user
 
@@ -55,6 +55,7 @@ def build_pdf(report: ReportRequest) -> bytes:
 
     story = [
         Paragraph("Vibe Security Audit Report", title_style),
+        *([Paragraph("<b>DEMO / Synthetic data.</b> No live assessment. Suggested changes require review.", normal)] if report.scan_id == "example-001" else []),
         Paragraph(f"Scan ID: {report.scan_id[:8]}", normal),
         Paragraph(f"Risk Score: {report.risk_score} / 100", normal),
         Spacer(1, 20),
@@ -68,6 +69,7 @@ def build_pdf(report: ReportRequest) -> bytes:
     if report.findings:
         story += [Spacer(1, 20), Paragraph("Detailed Findings", title_style)]
         for finding in report.findings:
+            start = len(story)
             story += [
                 Paragraph(_text(finding.title), h2_style),
                 Paragraph(f"Severity: {_text(finding.severity.upper())}", normal),
@@ -81,6 +83,7 @@ def build_pdf(report: ReportRequest) -> bytes:
             if finding.fix_code:
                 story.append(Paragraph(f"<b>Suggested Fix:</b><br/>{_text(finding.fix_code)}", normal))
             story.append(Spacer(1, 15))
+            story[start:] = [KeepTogether(story[start:])]
 
     doc.build(story)
     return buffer.getvalue()

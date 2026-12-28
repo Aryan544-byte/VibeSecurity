@@ -10,6 +10,7 @@ Read-only: parses syntax trees with stdlib `ast`; never executes target code.
 from __future__ import annotations
 
 import ast
+from .python_defaults import check_defaults
 from typing import Any, Dict, List, Set
 
 _METADATA_HOSTS = ("169.254.169.254", "metadata.google.internal", "169.254.170.2")
@@ -211,7 +212,7 @@ def analyze_python_ast(code: str) -> Dict[str, Any]:
     """
     try:
         tree = ast.parse(code)
-    except SyntaxError:
+    except (SyntaxError, ValueError, RecursionError):
         return {"parsed": False, "findings": [], "confirmed_cwes": set()}
 
     lines = code.splitlines()
@@ -220,8 +221,6 @@ def analyze_python_ast(code: str) -> Dict[str, Any]:
     seen: Set[tuple] = set()
 
     tainted_vars = _collect_tainted_vars(tree)
-    # Run a second pass to catch simple two-hop assignments (a = request.args['x']; b = a)
-    tainted_vars |= _collect_tainted_vars(tree)
     dynamic_sql_vars = _collect_dynamic_sql_vars(tree)
 
     def add(fid: str, name: str, sev: str, cat: str, cwe: str, line: int, tech: str, biz: str, fix: str) -> None:
@@ -232,6 +231,7 @@ def analyze_python_ast(code: str) -> Dict[str, Any]:
         confirmed_cwes.add(cwe)
         findings.append(_finding(fid, name, sev, cat, cwe, line, lines, tech, biz, fix))
 
+    check_defaults(tree, add)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -255,7 +255,7 @@ def analyze_python_ast(code: str) -> Dict[str, Any]:
                     line,
                     f"Call to {node.func.attr}() builds SQL dynamically with non-constant expressions.",
                     "Attackers can bypass authentication, dump every table in your database, or delete production records. "
-                    "Data breaches carry statutory fines up to EUR 20M / INR 250 Crore under GDPR / DPDP Act.",
+                    "Review affected data and any notification obligations with the responsible team.",
                     "# Use parameterized queries instead of string formatting:\n"
                     "cursor.execute('SELECT * FROM users WHERE name = %s', (name,))",
                 )

@@ -8,15 +8,9 @@ All CI/CD templates invoke [`backend/cli.py`](../backend/cli.py) directly and ex
 python backend/cli.py --install-hook
 ```
 
-Installs `.git/hooks/pre-push` running:
+The installed hook reads Git ref updates using `--pre-push --offline --fail-on high`. It inspects the outgoing snapshot and supported secret patterns in earlier incoming versions. Run the installer again to upgrade legacy VibeSecurity hooks. Use the full CI job for dependency and deeper engine checks.
 
-```sh
-"<python>" "<repo>/backend/cli.py" . --changed-only --no-deps --no-opengrep --fail-on high
-```
-
-- Zero code leaves your machine and zero network requests are made.
-- Scans all unpushed changed files (`@{u}...HEAD` with fallback to `HEAD~1..HEAD`).
-- Runs pure in-memory Python AST semantic checking (`backend/scanner/python_ast_checker.py`) alongside rule and secret checks.
+Changed CI mode compares the event revisions, falling back to a full eligible snapshot when the range cannot be established. The JSON artifact records the range, coverage and decision. Use `--require-opengrep` when deeper analysis is mandatory. The reusable action exposes the same option through `require-opengrep`.
 
 ## 2. GitHub Actions
 

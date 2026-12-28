@@ -21,6 +21,7 @@ export interface Finding {
 
 export interface ScanResult {
   scan_id: string;
+  tree_sha?: string;
   url?: string;
   status: string;
   risk_score: number;

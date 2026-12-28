@@ -41,7 +41,7 @@ _ML_IDS = ("ml_feature_anomaly_eval_usage", "ml_feature_anomaly_exec_usage")
 _REMEDIATION_MAP: Dict[str, tuple[str, str]] = {
     "js-sql-injection": (
         "Attackers can dump your entire database, bypass login, or wipe user records. "
-        "Breaches carry statutory penalties up to EUR 20M / INR 250 Crore under GDPR / DPDP Act.",
+        "Review affected data and any notification obligations with the responsible team.",
         "// Use parameterized queries:\n"
         "await db.query('SELECT * FROM users WHERE id = $1', [req.query.id]);",
     ),
@@ -123,7 +123,7 @@ _REMEDIATION_MAP: Dict[str, tuple[str, str]] = {
     ),
     "py-sql-built-from-strings": (
         "Attackers can bypass login, exfiltrate all database records, or delete tables. "
-        "Data breaches risk fines up to EUR 20M / INR 250 Crore under GDPR / DPDP Act.",
+        "Review affected data and any notification obligations with the responsible team.",
         "# Pass query values as bound parameters:\n"
         "cursor.execute('SELECT * FROM users WHERE name = %s', (name,))",
     ),

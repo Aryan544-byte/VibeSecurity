@@ -217,6 +217,7 @@ async def scan_repo(value: str, review=None) -> Dict[str, Any]:
         "total_medium": count("medium"),
         "total_low": count("low"),
         "scan_duration_seconds": round(time.monotonic() - started, 2),
+        "tree_sha": tree.get("sha"),
         "files_scanned": scanned,
         # Say so when the report does not cover the whole repository
         "files_skipped": max(len(code) - scanned, 0),

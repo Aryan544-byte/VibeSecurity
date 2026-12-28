@@ -39,6 +39,7 @@ CURRENT_DIR = Path(__file__).resolve().parent
 if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))
 
+import git_scope
 from scanner.ci_config_scanner import (  # noqa: E402
     check_gitignore_env_coverage,
     is_example_env_file,
@@ -175,33 +176,6 @@ def _git_ignored_untracked(root: Path) -> Set[str]:
         return set()
 
 
-def _git_changed_files(root: Path) -> Optional[List[str]]:
-    """Return changed relative paths for PR CI, unpushed commits, or latest commit."""
-    commands = []
-    base_ref = os.getenv("GITHUB_BASE_REF", "").strip()
-    if base_ref:
-        commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", f"origin/{base_ref}...HEAD"])
-        commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", f"{base_ref}...HEAD"])
-    # GitLab CI merge request target branch support
-    gl_base = os.getenv("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "").strip()
-    if gl_base:
-        commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", f"origin/{gl_base}...HEAD"])
-    # Local pre-push: scan every file changed across all unpushed commits ahead of upstream
-    commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", "@{u}...HEAD"])
-    commands.append(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ACMRT", "HEAD~1..HEAD"])
-    commands.append(["git", "-C", str(root), "log", "-1", "--name-only", "--pretty="])
-
-    for cmd in commands:
-        try:
-            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True, timeout=10)
-            files = [ln.strip().replace("\\", "/") for ln in out.splitlines() if ln.strip()]
-            if files:
-                return files
-        except Exception:
-            continue
-    return None
-
-
 def _extract_cwe(raw: Dict[str, Any]) -> Optional[str]:
     if raw.get("cwe"):
         return str(raw["cwe"]).upper()
@@ -266,6 +240,10 @@ def scan_file(file_path: Path) -> List[Dict[str, Any]]:
     except OSError:
         return []
 
+    return _scan_content(file_path, content)
+
+
+def _scan_content(file_path: Path, content: str) -> List[Dict[str, Any]]:
     rel = str(file_path)
     lower_name = file_path.name.lower()
     suffix = file_path.suffix.lower()
@@ -331,20 +309,27 @@ def _collect_repo_files(
     root: Path,
     exclude_set: Set[str],
     changed_only: bool,
+    meta: Dict[str, Any],
 ) -> Tuple[List[Tuple[str, Path]], bool]:
     self_repo = _is_vibesecurity_repo(root)
 
     if changed_only:
-        changed = _git_changed_files(root)
-        if changed is not None:
+        selection = git_scope.select(root)
+        if selection is None:
+            meta["fallback"] = "Range unavailable. Checked full eligible snapshot."
+        else:
+            base, head, changed = selection
+            meta.update(base=base, head=head, changed_paths=len(changed))
             # Changed files come from git diff (already tracked), so avoid walking
             # all ignored untracked files (node_modules/venv) to keep pre-push <1s.
             collected: List[Tuple[str, Path]] = []
             for rel in changed:
                 p = root / rel
-                if not p.is_file():
+                if p.is_symlink() or not p.is_file():
+                    meta.setdefault("skipped", []).append(rel)
                     continue
                 if _is_excluded(rel, p, exclude_set, self_repo):
+                    meta["excluded_paths"] = meta.get("excluded_paths", 0) + 1
                     continue
                 collected.append((rel, p))
             return collected, True
@@ -368,7 +353,7 @@ def _collect_repo_files(
         for fname in files:
             p = Path(dirpath) / fname
             rel = _norm_rel(p, root)
-            if rel in ignored_untracked or _is_excluded(rel, p, exclude_set, self_repo):
+            if p.is_symlink() or rel in ignored_untracked or _is_excluded(rel, p, exclude_set, self_repo):
                 continue
             collected.append((rel, p))
     return collected, False
@@ -393,6 +378,7 @@ def _run_dependencies_scan(
         p = by_rel[rel]
         try:
             if p.stat().st_size > MAX_MANIFEST_BYTES:
+                unresolved += 1
                 continue
             text = p.read_text(encoding="utf-8", errors="ignore")
             found, loose = parse_manifest(rel, text)
@@ -402,6 +388,7 @@ def _run_dependencies_scan(
             if rel.rsplit("/", 1)[-1] == "package-lock.json":
                 lock_findings.extend(_normalize_finding(f, rel) for f in scan_lockfile_registries(rel, text))
         except (OSError, ValueError, TypeError, AttributeError):
+            unresolved += 1
             continue
 
     # Collect direct dependencies from all package.json / requirements.txt for slopsquatting verification
@@ -421,6 +408,7 @@ def _run_dependencies_scan(
     if package_map:
         dep_res = check_packages_sync(list(package_map.keys()))
         meta["dependencies_checked"] = dep_res.get("checked", 0)
+        meta["dependencies_unchecked"] += dep_res.get("skipped", 0)
         if dep_res["status"] == "failed":
             meta["dependency_check"] = "failed"
             # OSV could not be reached: still block the actively exploited flaws that can be recognised offline
@@ -476,30 +464,45 @@ def _run_scan(
     }
 
     if target_path.is_file():
+        meta["eligible"] = 1
+        if target_path.stat().st_size > MAX_SCAN_BYTES:
+            meta["skipped"] = [target_path.name]
+            return [], 0, meta
         findings = scan_file(target_path)
         if run_opengrep and target_path.suffix.lower() in CODE_EXTENSIONS and not is_example_or_fixture(target_path):
             txt = target_path.read_text(encoding="utf-8", errors="ignore")
             deep = opengrep_analyze_files({str(target_path): txt})
             meta["opengrep_status"] = deep.get("status", "unavailable")
-            if deep.get("status") == "ok" and str(target_path) in deep.get("analysed", set()):
+            meta["deep_skipped"] = int(str(target_path) not in deep.get("analysed", set()))
+            if deep.get("status") == "ok" and not meta["deep_skipped"]:
                 findings = [f for f in findings if not opengrep_superseded(f)]
                 findings.extend(_normalize_finding(f, str(target_path)) for f in deep.get("findings", []))
+        elif run_opengrep:
+            meta["opengrep_status"] = "not_applicable"
         if run_deps and target_path.name in MANIFESTS:
             dep_findings, dep_meta = _run_dependencies_scan(target_path.parent, [(target_path.name, target_path)], True)
             findings.extend(dep_findings)
             meta.update(dep_meta)
         return _deduplicate(findings), 1, meta
 
-    entries, used_changed_mode = _collect_repo_files(target_path, exclude_set, changed_only)
+    entries, used_changed_mode = _collect_repo_files(target_path, exclude_set, changed_only, meta)
     meta["changed_mode"] = used_changed_mode
 
     per_file_findings: Dict[str, List[Dict[str, Any]]] = {}
     code_sources: Dict[str, str] = {}
     total_files = 0
-
+    meta["eligible"] = len(entries)
     for rel, path in entries:
+        if path.stat().st_size > MAX_SCAN_BYTES:
+            meta.setdefault("skipped", []).append(rel)
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            meta.setdefault("skipped", []).append(rel)
+            continue
         total_files += 1
-        file_findings = scan_file(path)
+        file_findings = _scan_content(path, content)
         for f in file_findings:
             f["file"] = rel
         if file_findings:
@@ -509,13 +512,11 @@ def _run_scan(
             run_opengrep
             and path.suffix.lower() in CODE_EXTENSIONS
             and not is_example_or_fixture(path)
-            and path.stat().st_size <= MAX_SCAN_BYTES
         ):
-            try:
-                code_sources[rel] = path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                pass
+            code_sources[rel] = content
 
+    if run_opengrep and not code_sources:
+        meta["opengrep_status"] = "not_applicable"
     all_findings: List[Dict[str, Any]] = []
     analysed_files: Set[str] = set()
     if run_opengrep and code_sources:
@@ -523,6 +524,7 @@ def _run_scan(
         meta["opengrep_status"] = deep.get("status", "unavailable")
         if deep.get("status") == "ok":
             analysed_files = deep.get("analysed", set())
+            meta["deep_skipped"] = len(set(code_sources) - set(analysed_files))
             for df in deep.get("findings", []):
                 all_findings.append(_normalize_finding(df, df.get("file", "")))
 
@@ -596,8 +598,14 @@ def _write_github_summary(report: Dict[str, Any], meta: Dict[str, Any]) -> None:
     if not summary_file:
         return
     status_badge = "🔴 BLOCKED" if report["status"] == "failed" else "🟢 PASSED"
+    if report.get("decision") == "review":
+        status_badge = "REVIEW REQUIRED"
     lines = [
         f"## 🛡️ VibeSecurity Audit — {status_badge}",
+        "",
+        f"Decision: {report.get('decision', report['status'])} · revision {report.get('revision')} · base {report.get('base_revision')}",
+        f"Scope: {report.get('scan_mode', 'full')} · eligible {meta.get('eligible', 1)} · skipped {len(meta.get('skipped', []))}",
+        meta.get("fallback", ""),
         "",
         "| Files Scanned | Dependencies Checked | Critical | High | Medium | Low | Opengrep |",
         "|---:|---:|---:|---:|---:|---:|---|",
@@ -613,12 +621,44 @@ def _write_github_summary(report: Dict[str, Any], meta: Dict[str, Any]) -> None:
             fpath = f["file"].replace("|", "\\|")
             lines.append(f"| `{f['severity'].upper()}` | {title} | `{fpath}` | {f['line']} |")
     else:
-        lines.append("✅ No security vulnerabilities detected.")
+        lines.append("✅ No findings from completed checks.")
     try:
         with open(summary_file, "a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
     except OSError:
         pass
+
+
+def validate_push(root: Path, threshold: str) -> None:
+    """Read Git's pre-push stdin. Never scan edits outside the outgoing snapshots."""
+    self_repo = _is_vibesecurity_repo(root)
+    for base, head in git_scope.push_ranges(root, sys.stdin):
+        versions = git_scope.versions(root, base, head)
+        eligible = {entry: current for entry, current in versions.items()
+                    if not _is_excluded(entry[0], Path(entry[0]), set(), self_repo)}
+        findings = []
+        skipped = []
+        for entry, content in git_scope.blobs(root, eligible, MAX_SCAN_BYTES):
+            name, oid = entry
+            if content is None:
+                skipped.append(name)
+                continue
+            if eligible[entry]:
+                findings.extend(_scan_content(Path(name), content))
+            elif not is_example_or_fixture(Path(name)) and Path(name).name not in LOCKFILE_NAMES:
+                for item in scan_for_secrets(content, name):
+                    findings.append(_normalize_finding(item, name + " (earlier revision)"))
+        print(f"VibeSecurity offline | {head[:12]} | {sum(eligible.values())} current files, "
+              f"{len(eligible)-sum(eligible.values())} earlier versions (secrets only), "
+              f"{len(versions)-len(eligible)} excluded, {len(skipped)} oversized. "
+              "Online dependencies, Opengrep and alerts skipped.")
+        for item in findings:
+            print(f"{item['severity'].upper()} {item['file']}:{item['line']} {item['id']}")
+        counts = [sum(item["severity"] == level for item in findings) for level in ("critical", "high", "medium", "low")]
+        if any(Path(name).suffix.lower() in CODE_EXTENSIONS or is_real_env_file(name) for name in skipped):
+            sys.exit("Incomplete offline check: oversized source or environment file. Review before pushing.")
+        if _will_fail(*counts, threshold):
+            sys.exit("Push blocked by the local security check.")
 
 
 def install_git_hook() -> None:
@@ -634,20 +674,16 @@ def install_git_hook() -> None:
     cli_path = Path(__file__).resolve().as_posix()
     py_exe = Path(sys.executable).resolve().as_posix()
 
+    import shlex
+    if pre_push_file.exists() and "VibeSecurity automated pre-push" not in pre_push_file.read_text(encoding="utf8"):
+        sys.exit("Existing non-VibeSecurity pre-push hook left untouched.")
     hook_content = (
         "#!/bin/sh\n"
-        "# VibeSecurity automated pre-push security validator (100% local, offline, <1s target)\n"
-        "echo \"\\033[96m\\033[1m🛡️  [VibeSecurity]\\033[0m Scanning changed files before git push...\"\n"
-        f"\"{py_exe}\" \"{cli_path}\" . --changed-only --no-deps --no-opengrep --fail-on high\n"
-        "STATUS=$?\n"
-        "if [ $STATUS -ne 0 ]; then\n"
-        "    echo \"\\033[91m\\033[1m❌ [VibeSecurity] Push aborted! Fix security vulnerabilities before pushing.\\033[0m\"\n"
-        "    exit 1\n"
-        "fi\n"
-        "exit 0\n"
+        "# VibeSecurity automated pre-push security validator\n"
+        f"exec {shlex.quote(py_exe)} {shlex.quote(cli_path)} . --pre-push --offline --fail-on high\n"
     )
     try:
-        pre_push_file.write_text(hook_content, encoding="utf-8")
+        pre_push_file.write_bytes(hook_content.encode("utf-8"))
         import stat
         pre_push_file.chmod(pre_push_file.stat().st_mode | stat.S_IEXEC)
         print(f"\n{GREEN}{BOLD}✅ Success! VibeSecurity pre-push hook installed:{RESET} {pre_push_file}")
@@ -710,7 +746,7 @@ def notify_realtime_stream(critical_count: int, high_count: int, findings: list,
         committer = os.getenv("GITHUB_ACTOR") or "unknown"
         inc_id = f"PUSH-{int(time.time()) % 10000}" if is_safe else f"INC-{int(time.time()) % 10000}"
         if is_safe:
-            threat = f"Clean code push ({total_files} files scanned) — zero critical/high vulnerabilities"
+            threat = f"No critical or high findings in selected checks ({total_files} files)"
             cwe = None
         else:
             first_f = findings[0] if findings else {}
@@ -750,7 +786,7 @@ def _post_incident(incident: dict, base: Optional[str] = None, token: Optional[s
         urllib.request.urlopen(request, timeout=8)
         print(f"{CYAN}[Realtime Sync] Sent to VibeSecurity Dashboard ({incident['id']}){RESET}")
     except OSError as e:
-        print(f"[Realtime Sync] Could not send alert: {e}")
+        print(f"[Realtime Sync] Could not send alert: {e}", file=sys.stderr)
 
 
 def main() -> None:
@@ -772,7 +808,14 @@ def main() -> None:
     parser.add_argument("--no-opengrep", action="store_true", help="Skip Opengrep AST/taint analysis")
     parser.add_argument("--install-hook", action="store_true", help="Install a local git pre-push hook")
 
+    parser.add_argument("--offline", action="store_true", help="Disable remote checks, alerts and external engines")
+    parser.add_argument("--pre-push", action="store_true", help="Read outgoing commit ranges from Git (offline)")
+    parser.add_argument("--require-opengrep", action="store_true", help="Fail if eligible source could not be analyzed")
     args = parser.parse_args()
+    if args.offline or args.pre_push:
+        args.no_deps = args.no_opengrep = True
+    if args.no_opengrep and args.require_opengrep:
+        parser.error("Cannot require Opengrep while disabling it")
     if args.install_hook:
         install_git_hook()
         return
@@ -782,10 +825,19 @@ def main() -> None:
         print(f"{RED}Error: Target path '{args.path}' does not exist.{RESET}", file=sys.stderr)
         sys.exit(2)
 
+    if args.pre_push:
+        try:
+            validate_push(target_path, args.fail_on)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            sys.exit(f"Cannot validate outgoing revision. Push stopped. {exc}")
+        return
+
     changed_only = bool(args.changed_only or args.scan_mode == "changed")
     exclude_set = {x.strip() for x in args.exclude.split(",") if x.strip()} if args.exclude else set()
 
     if not args.json:
+        if args.offline:
+            print("Offline: remote dependencies, Opengrep and dashboard alerts disabled.")
         print(f"\n{BOLD}{CYAN}======================================================{RESET}")
         print(f"{BOLD}{CYAN}🛡️  VIBESECURITY SECURITY VALIDATOR ({'CHANGED' if changed_only else 'FULL'}){RESET}")
         print(f"{CYAN}   Scanning: {target_path}{RESET}")
@@ -805,7 +857,27 @@ def main() -> None:
     low_count = sum(1 for f in findings if f["severity"] == "low")
 
     will_fail = _will_fail(critical_count, high_count, medium_count, low_count, args.fail_on)
+    if not meta.get("head"):
+        try:
+            meta["head"] = git_scope.revision(target_path if target_path.is_dir() else target_path.parent, "HEAD")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    incomplete = args.require_opengrep and (meta["opengrep_status"] not in ("ok", "not_applicable")
+                                             or meta.get("deep_skipped", 0) > 0
+                                             or any(Path(f).suffix.lower() in CODE_EXTENSIONS for f in meta.get("skipped", [])))
+    will_fail = will_fail or incomplete
+    review = bool(critical_count or high_count or meta.get("skipped") or meta.get("deep_skipped") or meta.get("dependencies_unchecked")
+                  or meta["dependency_check"] in ("partial", "failed")
+                  or meta["opengrep_status"] in ("failed", "unavailable") or medium_count or not total_files)
     report_data = {
+        "decision": "blocked" if will_fail else "review" if review else "selected_checks_passed",
+        "revision": meta.get("head"), "base_revision": meta.get("base"),
+        "coverage": {k: meta[k] for k in ("fallback", "eligible", "changed_paths", "excluded_paths", "skipped", "deep_skipped", "dependencies_unchecked") if k in meta},
+        "exclusions": sorted(exclude_set),
+        "offline": args.offline,
+        "alerts_configured": bool(not args.offline and os.getenv("VIBESECURITY_ALERT_URL") and os.getenv("VIBESECURITY_ALERT_TOKEN")),
+        "required_check_incomplete": incomplete,
+        "fail_on": args.fail_on,
         "status": "failed" if will_fail else "passed",
         "scan_mode": "changed" if meta.get("changed_mode") else "full",
         "total_files_scanned": total_files,
@@ -840,9 +912,14 @@ def main() -> None:
 
     _write_github_summary(report_data, meta)
 
+    if incomplete:
+        print("Required analysis incomplete. Check engine availability and skipped source files.", file=sys.stderr)
+    if not args.offline and not incomplete and (critical_count or high_count or not review):
+        notify_realtime_stream(critical_count, high_count, findings, total_files)
     if args.json:
         print(json.dumps(report_data, indent=2))
-        notify_realtime_stream(critical_count, high_count, findings, total_files)
+        if incomplete:
+            sys.exit(2)
         _check_exit(critical_count, high_count, medium_count, args.fail_on, low_count, quiet=True)
         return
 
@@ -869,11 +946,13 @@ def main() -> None:
         )
     else:
         print(
-            f"{GREEN}✅ Clean! 0 vulnerabilities found across {total_files} files and "
+            f"{GREEN}✅ No findings from the selected checks across {total_files} files and "
             f"{meta.get('dependencies_checked', 0)} dependencies (Opengrep: {meta.get('opengrep_status')}).{RESET}\n"
         )
 
-    notify_realtime_stream(critical_count, high_count, findings, total_files)
+    print("Decision:", report_data["decision"], "| Coverage:", report_data["coverage"])
+    if incomplete:
+        sys.exit(2)
     _check_exit(critical_count, high_count, medium_count, args.fail_on, low_count)
 
 

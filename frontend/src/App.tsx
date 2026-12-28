@@ -7,18 +7,18 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { SparklesCore } from "@/components/ui/sparkles-core";
 import Index from "./pages/Index.tsx";
-import AuthCallback from "./pages/AuthCallback.tsx";
-import NotFound from "./pages/NotFound.tsx";
-import Pricing from "./pages/Pricing.tsx";
 
-import Privacy from "./pages/Privacy.tsx";
-import Terms from "./pages/Terms.tsx";
-import Contact from "./pages/Contact.tsx";
 import { ScrollToTop } from "./components/ScrollToTop.tsx";
 import { StarBackground } from "./components/StarBackground.tsx";
 import { GlobalPushAlert } from "./components/GlobalPushAlert.tsx";
 
 const queryClient = new QueryClient();
+const Contact = lazy(() => import("./pages/Contact"));
+const Terms = lazy(() => import("./pages/Terms"));
+const Pricing = lazy(() => import("./pages/Pricing"));
+const Privacy = lazy(() => import("./pages/Privacy"));
+const AuthCallback = lazy(() => import("./pages/AuthCallback"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 const Audit = lazy(() => import("./pages/Audit"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Login = lazy(() => import("./pages/Login"));

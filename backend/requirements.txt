@@ -11,5 +11,6 @@ slowapi==0.1.10
 python-multipart==0.0.34
 reportlab==5.1.2
 pytest==9.2.0
+httpx2==2.18.2  # Starlette TestClient
 dnspython==2.9.2
 # The experimental code model is optional: see requirements-model.txt

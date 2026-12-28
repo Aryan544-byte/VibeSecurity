@@ -10,7 +10,7 @@ SECRET_PATTERNS = [
         "severity": "critical",
         "category": "Exposed API Key",
         "technical": "OpenAI secret key found in public JS bundle. Pattern: sk-***",
-        "business": "Anyone can steal this key and run AI requests billed to your account. Real attacks have generated $50,000+ bills overnight. Rotate this key immediately at platform.openai.com.",
+        "business": "If active, an exposed key may allow unauthorized usage billed to your account. Rotate this key immediately at platform.openai.com.",
     },
     {
         "id": "openai_project_key",

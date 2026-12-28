@@ -60,7 +60,7 @@ def test_levels_and_order():
     ]
     assert [f["id"] for f in verification.order(findings)] == ["y", "z", "x"]
     assert verification.level("missing_csp") == "observed"
-    assert verification.level("rls_disabled_users") == "proven"
+    assert verification.level("rls_disabled_users") == "observed"
     assert verification.level("ssrf_potential_endpoints") == "suspected"
     assert verification.level("KB-SQLI-001") == "suspected"
 

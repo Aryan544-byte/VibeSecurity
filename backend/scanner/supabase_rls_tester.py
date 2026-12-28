@@ -67,7 +67,7 @@ async def test_rls_with_anon_key(
     """
     The killer feature — use the public anon key found in the bundle
     to actually query the database as an anonymous user.
-    If data comes back, RLS is misconfigured or disabled.
+    A returned row establishes anonymous readability only.
     """
     findings = []
 
@@ -100,7 +100,7 @@ async def test_rls_with_anon_key(
                 if response.status_code == 200:
                     data = response.json()
                     if isinstance(data, list) and len(data) > 0:
-                        # Data returned — RLS is off or misconfigured
+                        # Anonymous access observed
                         row_count = len(data)
                         sample_keys = list(data[0].keys()) if data else []
 
@@ -118,9 +118,9 @@ async def test_rls_with_anon_key(
 
                         findings.append({
                             "id": f"rls_disabled_{table}",
-                            "name": f"RLS Disabled — Table '{table}' Publicly Readable",
+                            "name": f"Anonymous read observed on '{table}'",
                             "severity": severity,
-                            "category": "RLS Misconfiguration",
+                            "category": "Database access review",
                             "technical": (
                                 f"Anonymous query to {supabase_url}/rest/v1/{table} "
                                 f"returned {row_count} rows without authentication. "
@@ -128,14 +128,8 @@ async def test_rls_with_anon_key(
                                 f"Sensitive columns detected: {', '.join(sensitive_cols) if sensitive_cols else 'none obvious'}."
                             ),
                             "business": (
-                                f"Anyone on the internet can read all data in your '{table}' table "
-                                f"right now with zero authentication. "
-                                + (
-                                    f"This includes sensitive fields: {', '.join(sensitive_cols)}. "
-                                    "Carries statutory penalties up to EUR 20M / INR 250 Crore under GDPR / DPDP Act."
-                                    if sensitive_cols else
-                                    "Enable Row Level Security on this table immediately in your Supabase dashboard."
-                                )
+                                "Visitors could read the returned data. Check whether these fields are meant to be public. "
+                                "A permitted read alone cannot establish the RLS setting or access to other rows."
                             ),
                             "evidence": (
                                 f"Confirmed: {row_count} rows returned from anonymous request. "
