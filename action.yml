@@ -55,14 +55,14 @@ runs:
   using: 'composite'
   steps:
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.11'
 
     - name: Cache Opengrep Engine
       if: inputs.install-opengrep == 'true'
       id: opengrep-cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/vibesecurity-opengrep
         key: vibesecurity-opengrep-v2.0.0-${{ runner.os }}-${{ runner.arch }}
